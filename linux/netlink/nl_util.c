@@ -14,7 +14,7 @@
 static pthread_mutex_t gs_seq_counter_lock;
 static unsigned int gs_seq_counter;
 
-static ssize_t nl_recv_helper(int fd, void *const mut_recv_buf, size_t len)
+static ssize_t nl_recv_helper(int fd, void *mut_recv_buf, size_t len)
 {
     struct sockaddr_nl from = { 0 };
     socklen_t from_len = sizeof(from);
@@ -70,7 +70,7 @@ int nl_set_rcvbuf_helper(int fd, int bytes)
     return setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &bytes, sizeof(bytes));
 }
 
-int nl_send_helper(int fd, const void *const msg, size_t len)
+int nl_send_helper(int fd, const void *msg, size_t len)
 {
     struct sockaddr_nl kernel = {
         .nl_family = AF_NETLINK
@@ -94,8 +94,8 @@ int nl_send_helper(int fd, const void *const msg, size_t len)
     return 0;
 }
 
-ssize_t nl_recv_or_shutdown_helper(int fd, void *const mut_recv_buf, size_t len,
-                                   const sigset_t *const wait_signal_mask_nullable)
+ssize_t nl_recv_or_shutdown_helper(int fd, void *mut_recv_buf, size_t len,
+                                   const sigset_t *wait_signal_mask_nullable)
 {
     if (wait_ready_or_shutdown_helper(fd, POLLIN, wait_signal_mask_nullable) < 0) {
         return -1;
@@ -103,8 +103,8 @@ ssize_t nl_recv_or_shutdown_helper(int fd, void *const mut_recv_buf, size_t len,
     return nl_recv_helper(fd, mut_recv_buf, len);
 }
 
-int nl_add_attr_helper(struct nlmsghdr *const mut_nl_header, size_t capacity, unsigned short type,
-                       const void *const data_nullable, unsigned short len)
+int nl_add_attr_helper(struct nlmsghdr *mut_nl_header, size_t capacity, unsigned short type,
+                       const void *data_nullable, unsigned short len)
 {
     size_t header_space = NLMSG_ALIGN(mut_nl_header->nlmsg_len);
     size_t needed_size = header_space + RTA_SPACE(len);
@@ -113,8 +113,8 @@ int nl_add_attr_helper(struct nlmsghdr *const mut_nl_header, size_t capacity, un
         return -1;
     }
 
-    struct rtattr *const attr = (struct rtattr *)((char *)mut_nl_header + header_space);
-    unsigned char *const payload = RTA_DATA(attr);
+    struct rtattr *attr = (struct rtattr *)((char *)mut_nl_header + header_space);
+    unsigned char *payload = RTA_DATA(attr);
 
     attr->rta_type = type;
     attr->rta_len = (unsigned short)RTA_LENGTH(len);
@@ -131,12 +131,15 @@ int nl_add_attr_helper(struct nlmsghdr *const mut_nl_header, size_t capacity, un
     return 0;
 }
 
-void nl_parse_attrs_helper(struct rtattr **const mut_attr_table, unsigned short max,
-                           const struct rtattr *const attrs, int len)
+void nl_parse_attrs_helper(struct rtattr **mut_attr_table, unsigned short max,
+                           const struct rtattr *attrs, int len)
 {
     memset(mut_attr_table, 0, sizeof(*mut_attr_table) * ((size_t)max + 1));
 
-    for (const struct rtattr *attr = attrs; RTA_OK(attr, len); attr = RTA_NEXT(attr, len)) {
+    int remaining = len;
+
+    for (const struct rtattr *attr = attrs; RTA_OK(attr, remaining);
+         attr = RTA_NEXT(attr, remaining)) {
         unsigned short type = (unsigned short)(attr->rta_type & NLA_TYPE_MASK);
 
         if (type <= max && mut_attr_table[type] == NULL) {
@@ -145,13 +148,13 @@ void nl_parse_attrs_helper(struct rtattr **const mut_attr_table, unsigned short 
     }
 }
 
-int nl_check_error_helper(const struct nlmsghdr *const nl_header)
+int nl_check_error_helper(const struct nlmsghdr *nl_header)
 {
     if (nl_header->nlmsg_type != NLMSG_ERROR) {
         return 0;
     }
 
-    const struct nlmsgerr *const error_msg = NLMSG_DATA(nl_header);
+    const struct nlmsgerr *error_msg = NLMSG_DATA(nl_header);
 
     if (nl_header->nlmsg_len < NLMSG_LENGTH(sizeof(*error_msg))) {
         errno = EBADMSG;
@@ -165,7 +168,7 @@ int nl_check_error_helper(const struct nlmsghdr *const nl_header)
     return -1;
 }
 
-int nl_check_done_helper(const struct nlmsghdr *const nl_header)
+int nl_check_done_helper(const struct nlmsghdr *nl_header)
 {
     int error_code;
 

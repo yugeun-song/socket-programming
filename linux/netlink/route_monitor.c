@@ -18,7 +18,6 @@
 #include "common/net_util.h"
 #include "netlink/nl_util.h"
 
-#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 #define RCVBUF_BYTES_HELPER (1024 * 1024)
 
 struct event_counts {
@@ -35,9 +34,9 @@ static void handle_report_signal_helper(int signal_number)
     gs_report_signal_number = signal_number;
 }
 
-static void print_link_event_helper(const struct nlmsghdr *const nl_header)
+static void print_link_event_helper(const struct nlmsghdr *nl_header)
 {
-    const struct ifinfomsg *const link_info = NLMSG_DATA(nl_header);
+    const struct ifinfomsg *link_info = NLMSG_DATA(nl_header);
     struct rtattr *attr_table[IFLA_MAX + 1];
 
     nl_parse_attrs_helper(attr_table, IFLA_MAX, IFLA_RTA(link_info), (int)IFLA_PAYLOAD(nl_header));
@@ -52,9 +51,9 @@ static void print_link_event_helper(const struct nlmsghdr *const nl_header)
                       link_name, ((link_info->ifi_flags & IFF_UP) != 0) ? "UP" : "DOWN");
 }
 
-static void print_addr_event_helper(const struct nlmsghdr *const nl_header)
+static void print_addr_event_helper(const struct nlmsghdr *nl_header)
 {
-    const struct ifaddrmsg *const addr_info = NLMSG_DATA(nl_header);
+    const struct ifaddrmsg *addr_info = NLMSG_DATA(nl_header);
     struct rtattr *attr_table[IFA_MAX + 1];
 
     nl_parse_attrs_helper(attr_table, IFA_MAX, IFA_RTA(addr_info), (int)IFA_PAYLOAD(nl_header));
@@ -82,9 +81,9 @@ static void print_addr_event_helper(const struct nlmsghdr *const nl_header)
                       addr_text, addr_info->ifa_prefixlen, link_name);
 }
 
-static void print_route_event_helper(const struct nlmsghdr *const nl_header)
+static void print_route_event_helper(const struct nlmsghdr *nl_header)
 {
-    const struct rtmsg *const route_info = NLMSG_DATA(nl_header);
+    const struct rtmsg *route_info = NLMSG_DATA(nl_header);
     struct rtattr *attr_table[RTA_MAX + 1];
 
     nl_parse_attrs_helper(attr_table, RTA_MAX, RTM_RTA(route_info), (int)RTM_PAYLOAD(nl_header));
@@ -153,7 +152,9 @@ int main(void)
         goto out_close_fd;
     }
 
-    for (size_t i = 0; i < ARRAY_SIZE(s_event_groups); ++i) {
+    const size_t group_count = sizeof(s_event_groups) / sizeof(s_event_groups[0]);
+
+    for (size_t i = 0; i < group_count; ++i) {
         if (nl_join_group_helper(fd, s_event_groups[i]) < 0) {
             LOG_ERRNO_HELPER("setsockopt(NETLINK_ADD_MEMBERSHIP)");
             goto out_close_fd;

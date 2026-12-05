@@ -13,8 +13,6 @@
 #include "common/log.h"
 #include "netlink/nl_util.h"
 
-#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
-
 struct diag_request {
     struct nlmsghdr nl_header;
     struct inet_diag_req_v2 diag;
@@ -36,9 +34,9 @@ static const char *const gs_state_names[13] = {
     "NEW_SYN_RECV",
 };
 
-static void print_socket_helper(const struct nlmsghdr *const nl_header)
+static void print_socket_helper(const struct nlmsghdr *nl_header)
 {
-    const struct inet_diag_msg *const diag_msg = NLMSG_DATA(nl_header);
+    const struct inet_diag_msg *diag_msg = NLMSG_DATA(nl_header);
 
     if (nl_header->nlmsg_len < NLMSG_LENGTH(sizeof(*diag_msg))) {
         return;
@@ -57,8 +55,9 @@ static void print_socket_helper(const struct nlmsghdr *const nl_header)
     }
 
     const char *state = "?";
+    const size_t state_count = sizeof(gs_state_names) / sizeof(gs_state_names[0]);
 
-    if (diag_msg->idiag_state < ARRAY_SIZE(gs_state_names)) {
+    if (diag_msg->idiag_state < state_count) {
         state = gs_state_names[diag_msg->idiag_state];
     }
 

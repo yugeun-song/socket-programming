@@ -6,6 +6,7 @@
     <ClCompile>
       <WarningLevel>Level4</WarningLevel>
       <UseStandardPreprocessor Condition="'$(PlatformToolset)' != 'ClangCL'">true</UseStandardPreprocessor>
+      <LanguageStandard_C Condition="'$(PlatformToolset)' != 'ClangCL'">stdc11</LanguageStandard_C>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <TreatSpecificWarningsAsErrors>4774;%(TreatSpecificWarningsAsErrors)</TreatSpecificWarningsAsErrors>
@@ -55,7 +56,7 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(PlatformToolset)' == 'ClangCL'">
     <ClCompile>
-      <AdditionalOptions>/clang:-std=c99 -Wshadow /clang:-pedantic -Werror=format-security /clang:-fno-omit-frame-pointer %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>/clang:-std=gnu11 -Wshadow /clang:-pedantic -Werror=format-security /clang:-fno-omit-frame-pointer %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(PlatformToolset)' == 'ClangCL' And ('$(Configuration)' == 'Debug' Or '$(Configuration)' == 'Sanitize')">

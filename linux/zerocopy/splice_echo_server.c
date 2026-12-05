@@ -22,14 +22,16 @@ enum pipe_end {
 };
 
 static int splice_all_helper(int in_fd, int out_fd, size_t len,
-                             const sigset_t *const wait_signal_mask_nullable)
+                             const sigset_t *wait_signal_mask_nullable)
 {
-    while (len > 0) {
+    size_t remaining = len;
+
+    while (remaining > 0) {
         if (wait_ready_or_shutdown_helper(out_fd, POLLOUT, wait_signal_mask_nullable) < 0) {
             return -1;
         }
 
-        ssize_t moved_bytes = splice(in_fd, NULL, out_fd, NULL, len,
+        ssize_t moved_bytes = splice(in_fd, NULL, out_fd, NULL, remaining,
                                      SPLICE_F_MOVE | SPLICE_F_NONBLOCK);
         if (moved_bytes < 0) {
             if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
@@ -39,7 +41,7 @@ static int splice_all_helper(int in_fd, int out_fd, size_t len,
         } else if (moved_bytes == 0) {
             return 1;
         }
-        len -= (size_t)moved_bytes;
+        remaining -= (size_t)moved_bytes;
     }
     return 0;
 }

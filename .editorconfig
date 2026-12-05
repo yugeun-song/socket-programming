@@ -18,15 +18,17 @@ insert_final_newline = true
 trim_trailing_whitespace = true
 max_line_length = 100
 
-# Visual Studio project metadata, wherever it sits
-[*.{sln,slnx,vcxproj,filters,props,targets}]
-end_of_line = crlf
+[*.{json,yml,yaml,md}]
+indent_size = 2
 
-# Recipes are hard tabs
 [{**/Makefile,**/*.mk}]
 indent_style = tab
 indent_size = tab
 tab_width = 8
 
-[*.{json,yml,yaml,md}]
-indent_size = 2
+[*.{bat,ps1,sln,slnx,vcxproj,filters,props,targets}]
+end_of_line = crlf
+
+[*.sh]
+indent_style = space
+indent_size = 4

@@ -10,8 +10,6 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
-
 static volatile sig_atomic_t gs_shutdown_signal_number;
 
 static void handle_shutdown_signal_helper(int signal_number)
@@ -49,7 +47,7 @@ out_close_fd:
     return -1;
 }
 
-static int wait_connected_helper(int fd, const sigset_t *const wait_signal_mask_nullable)
+static int wait_connected_helper(int fd, const sigset_t *wait_signal_mask_nullable)
 {
     if (wait_ready_or_shutdown_helper(fd, POLLOUT, wait_signal_mask_nullable) < 0) {
         return -1;
@@ -68,8 +66,8 @@ static int wait_connected_helper(int fd, const sigset_t *const wait_signal_mask_
     return 0;
 }
 
-static int connect_inet_helper(int sock_type, const char *const host, unsigned short port,
-                               const sigset_t *const wait_signal_mask_nullable)
+static int connect_inet_helper(int sock_type, const char *host, unsigned short port,
+                               const sigset_t *wait_signal_mask_nullable)
 {
     int fd = socket(AF_INET, sock_type | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     if (fd < 0) {
@@ -128,14 +126,14 @@ out_close_fd:
     return -1;
 }
 
-int tcp_connect_helper(const char *const host, unsigned short port,
-                       const sigset_t *const wait_signal_mask_nullable)
+int tcp_connect_helper(const char *host, unsigned short port,
+                       const sigset_t *wait_signal_mask_nullable)
 {
     return connect_inet_helper(SOCK_STREAM, host, port, wait_signal_mask_nullable);
 }
 
-int tcp_accept_helper(int server_fd, struct sockaddr_in *const mut_peer_addr,
-                      const sigset_t *const wait_signal_mask_nullable)
+int tcp_accept_helper(int server_fd, struct sockaddr_in *mut_peer_addr,
+                      const sigset_t *wait_signal_mask_nullable)
 {
     socklen_t peer_addr_len;
     int fd;
@@ -173,13 +171,12 @@ int udp_bind_helper(unsigned short port)
     return bind_inet_helper(SOCK_DGRAM, port);
 }
 
-int udp_connect_helper(const char *const host, unsigned short port)
+int udp_connect_helper(const char *host, unsigned short port)
 {
     return connect_inet_helper(SOCK_DGRAM, host, port, NULL);
 }
 
-int wait_ready_or_shutdown_helper(int fd, short events,
-                                  const sigset_t *const wait_signal_mask_nullable)
+int wait_ready_or_shutdown_helper(int fd, short events, const sigset_t *wait_signal_mask_nullable)
 {
     struct pollfd poll_target = {
         .fd = fd,
@@ -201,8 +198,8 @@ int wait_ready_or_shutdown_helper(int fd, short events,
     }
 }
 
-ssize_t recv_or_shutdown_helper(int fd, void *const mut_recv_buf, size_t len,
-                                const sigset_t *const wait_signal_mask_nullable)
+ssize_t recv_or_shutdown_helper(int fd, void *mut_recv_buf, size_t len,
+                                const sigset_t *wait_signal_mask_nullable)
 {
     for (;;) {
         if (wait_ready_or_shutdown_helper(fd, POLLIN, wait_signal_mask_nullable) < 0) {
@@ -219,9 +216,9 @@ ssize_t recv_or_shutdown_helper(int fd, void *const mut_recv_buf, size_t len,
     }
 }
 
-ssize_t recvfrom_or_shutdown_helper(int fd, void *const mut_recv_buf, size_t len,
-                                    struct sockaddr_in *const mut_peer_addr,
-                                    const sigset_t *const wait_signal_mask_nullable)
+ssize_t recvfrom_or_shutdown_helper(int fd, void *mut_recv_buf, size_t len,
+                                    struct sockaddr_in *mut_peer_addr,
+                                    const sigset_t *wait_signal_mask_nullable)
 {
     for (;;) {
         if (wait_ready_or_shutdown_helper(fd, POLLIN, wait_signal_mask_nullable) < 0) {
@@ -244,10 +241,10 @@ ssize_t recvfrom_or_shutdown_helper(int fd, void *const mut_recv_buf, size_t len
     }
 }
 
-int send_all_or_shutdown_helper(int fd, const void *const send_buf, size_t len,
-                                const sigset_t *const wait_signal_mask_nullable)
+int send_all_or_shutdown_helper(int fd, const void *send_buf, size_t len,
+                                const sigset_t *wait_signal_mask_nullable)
 {
-    const char *const data = send_buf;
+    const char *data = send_buf;
     size_t sent_total = 0;
 
     while (sent_total < len) {
@@ -267,7 +264,7 @@ int send_all_or_shutdown_helper(int fd, const void *const send_buf, size_t len,
     return 0;
 }
 
-int format_addr_helper(char *const mut_out, size_t len, const struct sockaddr_in *const addr)
+int format_addr_helper(char *mut_out, size_t len, const struct sockaddr_in *addr)
 {
     char host[INET_ADDRSTRLEN] = { 0 };
 
@@ -286,7 +283,7 @@ int format_addr_helper(char *const mut_out, size_t len, const struct sockaddr_in
     return 0;
 }
 
-int format_peer_helper(int fd, char *const mut_out, size_t len)
+int format_peer_helper(int fd, char *mut_out, size_t len)
 {
     struct sockaddr_in peer_addr = { 0 };
     socklen_t peer_addr_len = sizeof(peer_addr);
@@ -301,7 +298,7 @@ int format_peer_helper(int fd, char *const mut_out, size_t len)
     return format_addr_helper(mut_out, len, &peer_addr);
 }
 
-int register_signal_handler_helper(int signal_number, void (*const handler)(int), int flags)
+int register_signal_handler_helper(int signal_number, void (*handler)(int), int flags)
 {
     struct sigaction sa = {
         .sa_handler = handler,
@@ -319,7 +316,7 @@ int ignore_sigpipe_helper(void)
     return register_signal_handler_helper(SIGPIPE, SIG_IGN, 0);
 }
 
-int catch_shutdown_signals_helper(sigset_t *const mut_wait_signal_mask)
+int catch_shutdown_signals_helper(sigset_t *mut_wait_signal_mask)
 {
     static const int s_shutdown_signals[] = { SIGINT, SIGTERM };
     sigset_t signals_to_block;
@@ -328,7 +325,9 @@ int catch_shutdown_signals_helper(sigset_t *const mut_wait_signal_mask)
         return -1;
     }
 
-    for (size_t i = 0; i < ARRAY_SIZE(s_shutdown_signals); ++i) {
+    const size_t signal_count = sizeof(s_shutdown_signals) / sizeof(s_shutdown_signals[0]);
+
+    for (size_t i = 0; i < signal_count; ++i) {
         int signal_number = s_shutdown_signals[i];
 
         if (register_signal_handler_helper(signal_number, handle_shutdown_signal_helper, 0) < 0) {

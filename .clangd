@@ -1,0 +1,6 @@
+CompileFlags:
+  Add:
+    - -Wno-language-extension-token
+  Remove:
+    - -fkeep-inline-functions
+    - -fkeep-static-functions

@@ -16,7 +16,7 @@ struct genl_request {
     struct genlmsghdr genl;
 };
 
-static unsigned int count_nested_helper(const struct rtattr *const nest)
+static unsigned int count_nested_helper(const struct rtattr *nest)
 {
     unsigned int count = 0;
     int remaining = (int)RTA_PAYLOAD(nest);
@@ -29,13 +29,13 @@ static unsigned int count_nested_helper(const struct rtattr *const nest)
     return count;
 }
 
-static void print_family_helper(const struct nlmsghdr *const nl_header)
+static void print_family_helper(const struct nlmsghdr *nl_header)
 {
     if (nl_header->nlmsg_len < NLMSG_LENGTH(GENL_HDRLEN)) {
         return;
     }
 
-    const char *const message_data = NLMSG_DATA(nl_header);
+    const char *message_data = NLMSG_DATA(nl_header);
     struct rtattr *attr_table[CTRL_ATTR_MAX + 1];
 
     nl_parse_attrs_helper(attr_table, CTRL_ATTR_MAX,

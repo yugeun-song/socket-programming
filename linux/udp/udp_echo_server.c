@@ -14,9 +14,9 @@
 #define PORT_HELPER 5000
 #define BUF_SIZE_HELPER 1024
 
-static int send_reply_helper(int fd, const void *const send_buf, size_t len,
-                             const struct sockaddr_in *const peer_addr,
-                             const sigset_t *const wait_signal_mask_nullable)
+static int send_reply_helper(int fd, const void *send_buf, size_t len,
+                             const struct sockaddr_in *peer_addr,
+                             const sigset_t *wait_signal_mask_nullable)
 {
     for (;;) {
         if (wait_ready_or_shutdown_helper(fd, POLLOUT, wait_signal_mask_nullable) < 0) {

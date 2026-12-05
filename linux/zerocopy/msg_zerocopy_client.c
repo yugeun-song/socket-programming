@@ -27,8 +27,8 @@ struct zc_stats {
     unsigned int copied;
 };
 
-static int drain_completions_helper(int fd, struct zc_stats *const mut_stats, int should_wait,
-                                    const sigset_t *const wait_signal_mask_nullable)
+static int drain_completions_helper(int fd, struct zc_stats *mut_stats, int should_wait,
+                                    const sigset_t *wait_signal_mask_nullable)
 {
     if (should_wait != 0 &&
         wait_ready_or_shutdown_helper(fd, POLLERR, wait_signal_mask_nullable) < 0) {
@@ -51,7 +51,7 @@ static int drain_completions_helper(int fd, struct zc_stats *const mut_stats, in
         }
     }
 
-    const struct cmsghdr *const cmsg = CMSG_FIRSTHDR(&msg);
+    const struct cmsghdr *cmsg = CMSG_FIRSTHDR(&msg);
     if (cmsg == NULL || cmsg->cmsg_level != IPPROTO_IP || cmsg->cmsg_type != IP_RECVERR) {
         errno = EPROTO;
         return -1;
@@ -76,7 +76,7 @@ static int drain_completions_helper(int fd, struct zc_stats *const mut_stats, in
 
 int main(int argc, char *argv[])
 {
-    const char *const host = (argc > 1) ? argv[1] : "127.0.0.1";
+    const char *host = (argc > 1) ? argv[1] : "127.0.0.1";
 
     char *send_buf = malloc(CHUNK_SIZE_HELPER);
     if (send_buf == NULL) {

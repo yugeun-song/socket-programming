@@ -34,20 +34,20 @@ struct addr_request {
 
 union addr_change {
     struct nlmsghdr nl_header;
-    char raw[NLMSG_SPACE(sizeof(struct ifaddrmsg)) + 2 * RTA_SPACE(sizeof(struct in_addr))];
+    char raw[NLMSG_SPACE(sizeof(struct ifaddrmsg)) + (2 * RTA_SPACE(sizeof(struct in_addr)))];
 };
 
-static void print_usage_helper(const char *const program_name)
+static void print_usage_helper(const char *program_name)
 {
     fprintf(stderr, "usage: %s list\n", program_name);
     fprintf(stderr, "       %s add <ifname> <addr>/<prefix>\n", program_name);
     fprintf(stderr, "       %s del <ifname> <addr>/<prefix>\n", program_name);
 }
 
-static int parse_cidr_helper(struct in_addr *const mut_ip, unsigned char *const mut_prefix,
-                             const char *const cidr_text)
+static int parse_cidr_helper(struct in_addr *mut_ip, unsigned char *mut_prefix,
+                             const char *cidr_text)
 {
-    const char *const slash_at = strchr(cidr_text, '/');
+    const char *slash_at = strchr(cidr_text, '/');
     if (slash_at == NULL) {
         errno = EINVAL;
         return -1;
@@ -80,9 +80,9 @@ static int parse_cidr_helper(struct in_addr *const mut_ip, unsigned char *const 
     return 0;
 }
 
-static void print_addr_helper(const struct nlmsghdr *const nl_header)
+static void print_addr_helper(const struct nlmsghdr *nl_header)
 {
-    const struct ifaddrmsg *const addr_info = NLMSG_DATA(nl_header);
+    const struct ifaddrmsg *addr_info = NLMSG_DATA(nl_header);
     struct rtattr *attr_table[IFA_MAX + 1];
 
     nl_parse_attrs_helper(attr_table, IFA_MAX, IFA_RTA(addr_info), (int)IFA_PAYLOAD(nl_header));
@@ -164,7 +164,7 @@ static int list_addrs_helper(int fd)
 }
 
 static int change_addr_helper(int fd, unsigned short msg_type, unsigned short extra_flags,
-                              unsigned int ifindex, const struct in_addr *const ip,
+                              unsigned int ifindex, const struct in_addr *ip,
                               unsigned char prefix)
 {
     union addr_change request;
@@ -172,7 +172,7 @@ static int change_addr_helper(int fd, unsigned short msg_type, unsigned short ex
     memset(&request, 0, sizeof(request));
 
     unsigned int seq = nl_get_next_seq_helper();
-    struct ifaddrmsg *const addr_info = NLMSG_DATA(&request.nl_header);
+    struct ifaddrmsg *addr_info = NLMSG_DATA(&request.nl_header);
 
     request.nl_header.nlmsg_len = NLMSG_LENGTH(sizeof(*addr_info));
     request.nl_header.nlmsg_type = msg_type;
