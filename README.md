@@ -25,6 +25,11 @@ Built Linux binaries go to `linux/bin/<arch>-linux-<cc>/<mode>/<topic>/<name>` a
 
 ## Build and run
 
+From the repository root, run `source scripts/shell-completion.sh` in Bash or
+Zsh. Then use Tab after `make -C linux` for the Linux goals, programs and
+options. From `linux/`, use Tab after `make`.
+
+
 ### Linux (`linux/`)
 
 ```bash
