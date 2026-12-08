@@ -29,6 +29,17 @@ Linux binaries go to `linux/bin/<arch>-linux-<cc>/<mode>/<topic>/<name>` and int
 
 Make defaults to native `CC` on the host architecture. Set `CROSS_COMPILE=`, `LLVM=1`, `CC=`, or `TARGET_ARCH=` to target another toolchain or architecture; the build checks the compiler target, then compiles and links the requested sources. A target mismatch or a compiler or linker error stops the build. Run `source scripts/shell-completion.sh` in Bash or Zsh for `make` tab completion.
 
+For Clang cross builds, `LLVM=1 CROSS_COMPILE=<prefix>` derives the target
+and sysroot from the matching GCC toolchain. Set `SYSROOT=<dir>` to select
+headers and libraries explicitly. The same sysroot is used by QEMU user mode.
+
+GNU builds use BFD and GNU `readelf`, and Debug uses gprof where it links.
+Clang builds use LLD and `llvm-readelf`. Use GDB for GCC output and LLDB for
+Clang output. On targets with the Clang XRay runtime, build with
+`CFLAGS=-fxray-instrument LDFLAGS=-fxray-instrument`, set
+`XRAY_OPTIONS="patch_premain=true xray_mode=xray-basic"` when running the binary
+and analyze its trace with `llvm-xray account --instr_map=<binary> <trace>`.
+
 ```bash
 make -C linux                                   # debug and sanitize builds (one job per CPU)
 make -C linux release                           # -O2, hardened, PIE, LTO
