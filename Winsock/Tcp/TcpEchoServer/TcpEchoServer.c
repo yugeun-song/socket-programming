@@ -48,7 +48,7 @@ int main(void)
 
     LOG_MSG_HELPER("accepted %s", logBuf);
 
-    for (;;)
+    while (1)
     {
         receivedBytes = recv(clientSock, recvBuf, (int)sizeof(recvBuf), 0);
         if (receivedBytes > 0)

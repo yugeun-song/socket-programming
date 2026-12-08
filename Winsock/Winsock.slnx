@@ -5,7 +5,7 @@
     <BuildType Name="Sanitize" />
     <Platform Name="x64" />
   </Configurations>
-  <Project Path="Common/NetUtils/NetUtils.vcxproj" />
-  <Project Path="Tcp/TcpEchoClient/TcpEchoClient.vcxproj" />
-  <Project Path="Tcp/TcpEchoServer/TcpEchoServer.vcxproj" />
+  <Project Path="Common/NetUtils/NetUtils.vcxproj" Id="f7ca2927-edd0-4fa6-8a12-f891280b73f6" />
+  <Project Path="Tcp/TcpEchoClient/TcpEchoClient.vcxproj" Id="7421b63f-97c6-40fd-9240-cf062e4ea491" />
+  <Project Path="Tcp/TcpEchoServer/TcpEchoServer.vcxproj" Id="94341056-9643-4ae9-b5ac-ec779adced2d" />
 </Solution>
