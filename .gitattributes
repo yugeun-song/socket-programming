@@ -1,7 +1,8 @@
-# Store text files with LF and check them out with LF on every platform.
+# Store text files with LF and check them out with LF by default (including linux/).
 * text eol=lf
 
-# Files that must use CRLF or that only Windows opens.
+# Check out the entire Winsock tree and Windows-only project/script files with CRLF.
+Winsock/** text eol=crlf
 *.bat text eol=crlf
 *.ps1 text eol=crlf
 *.sln text eol=crlf

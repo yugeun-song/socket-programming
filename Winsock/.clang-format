@@ -18,3 +18,5 @@ PenaltyBreakAssignment: 100
 SortIncludes: false
 Cpp11BracedListStyle: Block
 SpaceInEmptyBraces: Always
+DeriveLineEnding: false
+LineEnding: CRLF

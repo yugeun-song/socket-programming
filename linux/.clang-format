@@ -32,3 +32,5 @@ IncludeCategories:
     - Regex: '^"'
       Priority: 3
 InsertNewlineAtEOF: true
+DeriveLineEnding: false
+LineEnding: LF
