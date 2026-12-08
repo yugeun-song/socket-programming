@@ -25,6 +25,13 @@ Built Linux binaries go to `linux/bin/<arch>-linux-<cc>/<mode>/<topic>/<name>` a
 
 ## Build and run
 
+The default build uses GNU Make's native `CC` (normally `cc`) with the running
+Linux host's architecture. Supply `CROSS_COMPILE=` or a compiler on the command
+line for a different target. `TARGET_ARCH=` can assert the requested architecture.
+The build checks the compiler's actual Linux target and links a C library probe.
+It stops on a target mismatch or when the tools, headers, or libraries cannot
+build that target. An explicit `sanitize` goal also fails if its runtime cannot link.
+
 From the repository root, run `source scripts/shell-completion.sh` in Bash or
 Zsh. Then use Tab after `make -C linux` for the Linux goals, programs and
 options. From `linux/`, use Tab after `make`.

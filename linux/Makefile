@@ -1,3 +1,4 @@
+SUPPORTED_ARCHES := x86_64 aarch64 riscv64
 STD := gnu11
 SCRIPTS_DIR := ../scripts
 CPPFLAGS_EXTRA := -I.
