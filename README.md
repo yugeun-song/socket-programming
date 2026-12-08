@@ -27,7 +27,7 @@ Linux binaries go to `linux/bin/<arch>-linux-<cc>/<mode>/<topic>/<name>` and int
 
 ### Linux (`linux/`)
 
-Make defaults to native `CC` on the host architecture. Set `CROSS_COMPILE=`, `LLVM=1`, `CC=`, or `TARGET_ARCH=` to target another toolchain or architecture; the build probes the compiler target and C library link before compiling and stops on a mismatch. Run `source scripts/shell-completion.sh` in Bash or Zsh for `make` tab completion.
+Make defaults to native `CC` on the host architecture. Set `CROSS_COMPILE=`, `LLVM=1`, `CC=`, or `TARGET_ARCH=` to target another toolchain or architecture; the build checks the compiler target, then compiles and links the requested sources. A target mismatch or a compiler or linker error stops the build. Run `source scripts/shell-completion.sh` in Bash or Zsh for `make` tab completion.
 
 ```bash
 make -C linux                                   # debug and sanitize builds (one job per CPU)
