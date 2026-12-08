@@ -21,7 +21,7 @@ Native socket programming examples for Linux (`linux/`) and Windows (`Winsock/`)
 | `Winsock/Winsock.slnx` | Visual Studio solution (`Directory.Build.props`, `Directory.Build.targets`) |
 | `scripts/` | `audit-binaries.py`, `check-column-limit.py` |
 
-Built Linux binaries go to `linux/bin/<arch>-linux-<cc>-<mode>/<topic>/<name>` and intermediates to `linux/build/<target>/`.
+Built Linux binaries go to `linux/bin/<arch>-linux-<cc>/<mode>/<topic>/<name>` and intermediates to `linux/build/<target>/`.
 
 ## Build and run
 
@@ -47,7 +47,7 @@ Goals: `all`, `debug`, `sanitize`, `release`, `check`, `audit`, `index`, `compdb
 Running Linux examples:
 
 ```bash
-B=linux/bin/x86_64-linux-gcc-debug
+B=linux/bin/x86_64-linux-gcc/debug
 
 # TCP / UDP echo (port 5000; run one server at a time)
 $B/tcp/tcp_echo_server &
