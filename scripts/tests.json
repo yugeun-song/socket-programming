@@ -1,0 +1,4 @@
+[
+  {"path": "netlink/link_dump"},
+  {"path": "netlink/genl_family_list"}
+]

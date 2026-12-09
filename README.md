@@ -29,6 +29,9 @@ Linux binaries go to `linux/bin/<arch>-linux-<cc>/<mode>/<topic>/<name>` and int
 
 Make defaults to native `CC` on the host architecture. Set `CROSS_COMPILE=`, `LLVM=1`, `CC=`, or `TARGET_ARCH=` to target another toolchain or architecture; the build checks the compiler target, then compiles and links the requested sources. A target mismatch or a compiler or linker error stops the build. Run `source scripts/shell-completion.sh` in Bash or Zsh for `make` tab completion.
 
+With `argcomplete` installed, the same Bash or Zsh script enables Tab completion
+for `./scripts/runtime.py` and `./scripts/tools.py` when run from the checkout.
+
 For Clang cross builds, `LLVM=1 CROSS_COMPILE=<prefix>` derives the target
 and sysroot from the matching GCC toolchain. Set `SYSROOT=<dir>` to select
 headers and libraries explicitly. The same sysroot is used by QEMU user mode.
@@ -45,7 +48,7 @@ make -C linux                                   # debug and sanitize builds (one
 make -C linux release                           # -O2, hardened, PIE, LTO
 make -C linux LLVM=1                            # build with clang + lld
 make -C linux CROSS_COMPILE=aarch64-linux-gnu-  # cross-build for aarch64
-make -C linux index                             # compile_commands.json, tags, cscope.out
+make -C linux compdb                             # export compiler commands for editor tools
 make -C linux help                              # goals, variables, and programs
 ```
 
@@ -55,8 +58,8 @@ All modes pass `-std=gnu11 -Wall -Wextra -pedantic -Wshadow -Wno-unused-paramete
 - **Sanitize**: Debug plus `-fsanitize=<SANITIZE> -fno-sanitize-recover=all` (`address,undefined` by default).
 - **Release**: `-O2 -g -fexceptions`, stack/CFI hardening, `_FORTIFY_SOURCE=3`, PIE, full RELRO, LTO.
 
-Goals: `all`, `debug`, `sanitize`, `release`, `check`, `audit`, `index`, `compdb`, `tags`, `cscope`, `clean-index`, `clean`, `distclean`, `format`, `format-check`, `check-column-limit`, `unused`, `tidy`, `clangd-check`, `list`, `help`.
-Variables: `PROFILE=debug|release`, `SANITIZE=<list>`, `CROSS_COMPILE=<prefix>`, `LLVM=1`, `CC=<compiler>`, `TARGET_ARCH=<arch>`, `EMULATOR=<command>`.
+Goals: `all`, `debug`, `sanitize`, `release`, `check`, `compdb`, `clean`, `distclean`, `list`, `help`.
+Variables: `PROFILE=debug|release`, `SANITIZE=<list>`, `CROSS_COMPILE=<prefix>`, `LLVM=1`, `CC=<compiler>`, `TARGET_ARCH=<arch>`.
 
 ```bash
 B=linux/bin/x86_64-linux-gcc/debug
@@ -97,8 +100,22 @@ Open `Winsock/Winsock.slnx` in Visual Studio and build `Debug`, `Sanitize` (ASan
 
 ## Verification
 
-- `make -C linux check` builds Debug, Sanitize, and Release and runs unprivileged netlink smoke tests (`link_dump`, `genl_family_list`) in each mode.
-- `make -C linux audit tidy clangd-check format-check check-column-limit` checks ELF properties, static analysis, and formatting.
+Build and test in one shell command, or repeat the second command against an
+existing build. Substitute the target reported by Make for the example preset.
+
+```sh
+make -C linux check &&
+  python3 scripts/runtime.py test x86_64-linux-gcc
+```
+
+Use `python3 scripts/runtime.py --help` to run or debug one binary. For editor
+indexes, run `make -C linux compdb` followed by `python3 scripts/tools.py index`.
+
+- `make -C linux check` builds every supported profile.
+  `python3 scripts/runtime.py test x86_64-linux-gcc` runs the netlink smoke tests
+  (`link_dump` and `genl_family_list`). Run `genl_family_list` on the target Linux kernel
+  or in a full guest when QEMU user mode cannot open `NETLINK_GENERIC`.
+- `python3 scripts/tools.py --help` lists audit, source checks, and editor commands.
 - `addr_manage add`/`del` and `nflog_listen` were verified in a QEMU VM; read-only netlink tools match `ip`, `ss`, and `genl` on the host.
 
 ## Design notes
