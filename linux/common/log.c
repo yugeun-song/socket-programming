@@ -19,6 +19,7 @@
 #include <wchar.h>
 
 #define FIELD_MAX 65535
+#define LOG_RECORD_SIZE 1024
 
 enum len_mod {
     LEN_NONE = 0,
@@ -635,11 +636,12 @@ static __attribute__((format(printf, 3, 4))) size_t log_format(char *mut_buf, si
     return len;
 }
 
-void log_emit(int fd, const char *level, const char *file, int line, const char *func,
-              int errnum, enum print_padding padding, const char *fmt_nullable, ...)
+static void log_vemit(int fd, int is_queued, const char *level, const char *file, int line,
+                      const char *func, int errnum, enum print_padding padding,
+                      const char *fmt_nullable, va_list *mut_ap)
 {
     int saved_errno = errno;
-    char buf[1024];
+    char buf[LOG_RECORD_SIZE];
     const char *description = "";
     struct timespec now = { 0 };
 
@@ -683,11 +685,7 @@ void log_emit(int fd, const char *level, const char *file, int line, const char 
     }
 
     size_t indent = (padding == PRINT_PADDING_ON) ? len : 0;
-    va_list ap;
-
-    va_start(ap, fmt_nullable);
-    len += log_vformat(buf + len, cap - len, indent, fmt_nullable, &ap);
-    va_end(ap);
+    len += log_vformat(buf + len, cap - len, indent, fmt_nullable, mut_ap);
     if (len > cap - 1) {
         len = cap - 1;
     }
@@ -700,7 +698,52 @@ void log_emit(int fd, const char *level, const char *file, int line, const char 
     }
     buf[len] = '\n';
     ++len;
-    write_all(fd, buf, len);
+    if (is_queued != 0) {
+        syscall(SYS_sendto, fd, buf, len, MSG_DONTWAIT | MSG_NOSIGNAL, NULL, (socklen_t)0);
+    } else {
+        write_all(fd, buf, len);
+    }
 
     errno = saved_errno;
+}
+
+int log_open_queue(int mut_fds[2])
+{
+    return socketpair(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, mut_fds);
+}
+
+int log_drain_queue(int read_fd, int output_fd)
+{
+    char buf[LOG_RECORD_SIZE];
+
+    for (;;) {
+        ssize_t len = recv(read_fd, buf, sizeof(buf), MSG_DONTWAIT);
+        if (len > 0) {
+            write_all(output_fd, buf, (size_t)len);
+        } else if (len == 0 || errno == EAGAIN || errno == EWOULDBLOCK) {
+            return 0;
+        } else if (errno != EINTR) {
+            return -1;
+        }
+    }
+}
+
+void log_emit(int fd, const char *level, const char *file, int line, const char *func,
+              int errnum, enum print_padding padding, const char *fmt_nullable, ...)
+{
+    va_list ap;
+
+    va_start(ap, fmt_nullable);
+    log_vemit(fd, 0, level, file, line, func, errnum, padding, fmt_nullable, &ap);
+    va_end(ap);
+}
+
+void log_emit_queued(int fd, const char *level, const char *file, int line, const char *func,
+                     int errnum, enum print_padding padding, const char *fmt_nullable, ...)
+{
+    va_list ap;
+
+    va_start(ap, fmt_nullable);
+    log_vemit(fd, 1, level, file, line, func, errnum, padding, fmt_nullable, &ap);
+    va_end(ap);
 }

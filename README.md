@@ -128,6 +128,7 @@ indexes, run `make -C linux compdb` followed by `python3 scripts/tools.py index`
 - All `AF_INET` sockets use `SOCK_NONBLOCK` and `splice` uses `SPLICE_F_NONBLOCK`; all waiting goes through `ppoll`.
 - `pthread_sigmask` return values are copied into `errno` before returning `-1`.
 - Linux programs use the `PRINT_*` API from `common/log.h`. Logs go to stderr and `PRINT_RESULT()` writes to stdout with the same timestamp, level, PID/TID, and source location.
+- `PRINT_QUEUED_INFO()` lets a signal handler or forked child send a complete record to a bounded nonblocking queue. Normal code drains the queue.
 - Pipe and socket logs use nonblocking writes and may lose output under backpressure. Blocking pipes require access to `/proc/self/fd` for the separate nonblocking descriptor.
 - `nl_get_next_seq_helper` allocates nonzero netlink sequence numbers using a lock-free atomic.
 - `linux/.clangd` disables `UnusedIncludes` because clangd attributes `sigset_t` to internal glibc headers.
