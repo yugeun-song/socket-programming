@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
+#include <errno.h>
 #include <netinet/in.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,14 +20,14 @@ int main(int argc, char *argv[])
 
     int fd = udp_connect_helper(host, PORT_HELPER);
     if (fd < 0) {
-        LOG_ERRNO_HELPER("udp_connect_helper()");
+        PRINT_PERROR(errno, "udp_connect_helper()");
         return EXIT_FAILURE;
     }
 
     int exit_status = EXIT_FAILURE;
 
     if (send_all_or_shutdown_helper(fd, text_to_send, strlen(text_to_send), NULL) < 0) {
-        LOG_ERRNO_HELPER("send()");
+        PRINT_PERROR(errno, "send()");
         goto out_close_fd;
     }
 
@@ -36,7 +37,7 @@ int main(int argc, char *argv[])
     ssize_t received_bytes = recvfrom_or_shutdown_helper(fd, recv_buf, sizeof(recv_buf) - 1,
                                                          &peer_addr, NULL);
     if (received_bytes < 0) {
-        LOG_ERRNO_HELPER("recvfrom()");
+        PRINT_PERROR(errno, "recvfrom()");
         goto out_close_fd;
     }
     recv_buf[received_bytes] = '\0';
@@ -44,11 +45,11 @@ int main(int argc, char *argv[])
     char log_buf[ADDR_TEXT_MAX_HELPER] = { 0 };
 
     if (format_addr_helper(log_buf, sizeof(log_buf), &peer_addr) < 0) {
-        LOG_ERRNO_HELPER("format_addr_helper()");
+        PRINT_PERROR(errno, "format_addr_helper()");
         goto out_close_fd;
     }
 
-    LOG_RESULT_HELPER("received '%s' (%zd bytes) from %s", recv_buf, received_bytes, log_buf);
+    PRINT_RESULT("received '%s' (%zd bytes) from %s", recv_buf, received_bytes, log_buf);
     exit_status = 0;
 
 out_close_fd:

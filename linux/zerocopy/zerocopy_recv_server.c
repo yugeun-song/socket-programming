@@ -5,7 +5,6 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <stdint.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -25,17 +24,17 @@ int main(void)
     sigset_t wait_signal_mask;
 
     if (catch_shutdown_signals_helper(&wait_signal_mask) < 0) {
-        LOG_ERRNO_HELPER("catch_shutdown_signals_helper()");
+        PRINT_PERROR(errno, "catch_shutdown_signals_helper()");
         return EXIT_FAILURE;
     }
 
     int server_fd = tcp_listen_helper(PORT_HELPER, BACKLOG_HELPER);
     if (server_fd < 0) {
-        LOG_ERRNO_HELPER("tcp_listen_helper()");
+        PRINT_PERROR(errno, "tcp_listen_helper()");
         return EXIT_FAILURE;
     }
 
-    LOG_MSG_HELPER("listening on port %d", PORT_HELPER);
+    PRINT_INFO("listening on port %d", PORT_HELPER);
 
     int exit_status = EXIT_FAILURE;
     struct sockaddr_in peer_addr = { 0 };
@@ -43,10 +42,10 @@ int main(void)
     int client_fd = tcp_accept_helper(server_fd, &peer_addr, &wait_signal_mask);
     if (client_fd < 0) {
         if (should_shut_down_helper() != 0) {
-            LOG_MSG_HELPER("stopped by signal %d", get_shutdown_signal_helper());
+            PRINT_INFO("stopped by signal %d", get_shutdown_signal_helper());
             exit_status = 0;
         } else {
-            LOG_ERRNO_HELPER("tcp_accept_helper()");
+            PRINT_PERROR(errno, "tcp_accept_helper()");
         }
         goto out_close_server;
     }
@@ -54,15 +53,15 @@ int main(void)
     char log_buf[ADDR_TEXT_MAX_HELPER] = { 0 };
 
     if (format_addr_helper(log_buf, sizeof(log_buf), &peer_addr) < 0) {
-        LOG_ERRNO_HELPER("format_addr_helper()");
+        PRINT_PERROR(errno, "format_addr_helper()");
         goto out_close_client;
     }
 
-    LOG_MSG_HELPER("accepted %s", log_buf);
+    PRINT_INFO("accepted %s", log_buf);
 
     void *mapped_area = mmap(NULL, MAP_SIZE_HELPER, PROT_READ, MAP_SHARED, client_fd, 0);
     if (mapped_area == MAP_FAILED) {
-        LOG_ERRNO_HELPER("mmap()");
+        PRINT_PERROR(errno, "mmap()");
         goto out_close_client;
     }
 
@@ -73,11 +72,11 @@ int main(void)
     for (;;) {
         if (wait_ready_or_shutdown_helper(client_fd, POLLIN, &wait_signal_mask) < 0) {
             if (should_shut_down_helper() != 0) {
-                LOG_MSG_HELPER("stopped by signal %d", get_shutdown_signal_helper());
+                PRINT_INFO("stopped by signal %d", get_shutdown_signal_helper());
             } else if (errno == ETIMEDOUT) {
-                LOG_MSG_HELPER("%s stopped answering, TCP gave up on the connection", log_buf);
+                PRINT_INFO("%s stopped answering, TCP gave up on the connection", log_buf);
             } else {
-                LOG_ERRNO_HELPER("wait_ready_or_shutdown_helper()");
+                PRINT_PERROR(errno, "wait_ready_or_shutdown_helper()");
             }
             break;
         }
@@ -96,7 +95,7 @@ int main(void)
             } else if (errno == EIO) {
                 break;
             }
-            LOG_ERRNO_HELPER("getsockopt(TCP_ZEROCOPY_RECEIVE)");
+            PRINT_PERROR(errno, "getsockopt(TCP_ZEROCOPY_RECEIVE)");
             break;
         }
 
@@ -116,11 +115,11 @@ int main(void)
                                                          &wait_signal_mask);
         if (received_bytes < 0) {
             if (should_shut_down_helper() != 0) {
-                LOG_MSG_HELPER("stopped by signal %d", get_shutdown_signal_helper());
+                PRINT_INFO("stopped by signal %d", get_shutdown_signal_helper());
             } else if (errno == ETIMEDOUT) {
-                LOG_MSG_HELPER("%s stopped answering, TCP gave up on the connection", log_buf);
+                PRINT_INFO("%s stopped answering, TCP gave up on the connection", log_buf);
             } else {
-                LOG_ERRNO_HELPER("recv()");
+                PRINT_PERROR(errno, "recv()");
             }
             break;
         } else if (received_bytes == 0) {
@@ -129,8 +128,8 @@ int main(void)
         copied += (unsigned long long)received_bytes;
     }
 
-    LOG_RESULT_HELPER("%llu bytes the kernel mapped, %llu it had to copy, from %s", mapped, copied,
-                      log_buf);
+    PRINT_RESULT("%llu bytes the kernel mapped, %llu it had to copy, from %s", mapped, copied,
+                 log_buf);
     exit_status = 0;
 
     munmap(mapped_area, MAP_SIZE_HELPER);

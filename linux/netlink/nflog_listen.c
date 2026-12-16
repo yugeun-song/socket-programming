@@ -66,7 +66,7 @@ static int nfl_configure_helper(int fd, unsigned short group, unsigned short att
         return -1;
     }
 
-    char nl_recv_buf[NL_BUF_SIZE_HELPER];
+    _Alignas(struct nlmsghdr) char nl_recv_buf[NL_BUF_SIZE_HELPER];
 
     for (;;) {
         ssize_t received_bytes = nl_recv_or_shutdown_helper(fd, nl_recv_buf,
@@ -112,6 +112,10 @@ static void format_ifname_helper(char *mut_out, size_t len, const struct rtattr 
 
 static void print_packet_helper(const struct nlmsghdr *nl_header)
 {
+    if (nl_header->nlmsg_len < NLMSG_LENGTH(sizeof(struct nfgenmsg))) {
+        return;
+    }
+
     const char *message_data = NLMSG_DATA(nl_header);
     const size_t nfgen_offset = NLMSG_ALIGN(sizeof(struct nfgenmsg));
     const struct rtattr *attrs = (const struct rtattr *)(message_data + nfgen_offset);
@@ -120,7 +124,8 @@ static void print_packet_helper(const struct nlmsghdr *nl_header)
     nl_parse_attrs_helper(attr_table, NFULA_MAX, attrs,
                           (int)NLMSG_PAYLOAD(nl_header, sizeof(struct nfgenmsg)));
 
-    if (attr_table[NFULA_PACKET_HDR] == NULL || attr_table[NFULA_PAYLOAD] == NULL) {
+    if (attr_table[NFULA_PACKET_HDR] == NULL || attr_table[NFULA_PAYLOAD] == NULL ||
+        RTA_PAYLOAD(attr_table[NFULA_PACKET_HDR]) < sizeof(struct nfulnl_msg_packet_hdr)) {
         return;
     }
 
@@ -134,8 +139,8 @@ static void print_packet_helper(const struct nlmsghdr *nl_header)
     format_ifname_helper(out_ifname, sizeof(out_ifname), attr_table[NFULA_IFINDEX_OUTDEV]);
 
     if (ntohs(packet_header->hw_protocol) != ETH_P_IP || captured_len < IPV4_MIN_HDR_HELPER) {
-        LOG_RESULT_HELPER("hook %u proto 0x%04x in %s out %s %d bytes", packet_header->hook,
-                          ntohs(packet_header->hw_protocol), in_ifname, out_ifname, captured_len);
+        PRINT_RESULT("hook %u proto 0x%04x in %s out %s %d bytes", packet_header->hook,
+                     ntohs(packet_header->hw_protocol), in_ifname, out_ifname, captured_len);
         return;
     }
 
@@ -149,8 +154,8 @@ static void print_packet_helper(const struct nlmsghdr *nl_header)
         return;
     }
 
-    LOG_RESULT_HELPER("hook %u in %s out %s ipproto %u %s -> %s %d bytes", packet_header->hook,
-                      in_ifname, out_ifname, payload[9], src_text, dst_text, captured_len);
+    PRINT_RESULT("hook %u in %s out %s ipproto %u %s -> %s %d bytes", packet_header->hook,
+                 in_ifname, out_ifname, payload[9], src_text, dst_text, captured_len);
 }
 
 int main(int argc, char *argv[])
@@ -163,7 +168,7 @@ int main(int argc, char *argv[])
         errno = 0;
         unsigned long parsed_group = strtoul(argv[1], &endptr, 10);
         if (errno != 0 || endptr == argv[1] || *endptr != '\0' || parsed_group > 0xFFFF) {
-            fprintf(stderr, "usage: %s [group]\n", argv[0]);
+            PRINT_ERR("usage: %s [group]", argv[0]);
             return EXIT_FAILURE;
         }
         group = (unsigned short)parsed_group;
@@ -172,20 +177,15 @@ int main(int argc, char *argv[])
     sigset_t wait_signal_mask;
 
     if (catch_shutdown_signals_helper(&wait_signal_mask) < 0) {
-        LOG_ERRNO_HELPER("catch_shutdown_signals_helper()");
-        return EXIT_FAILURE;
-    }
-
-    if (nl_init_seq_helper() < 0) {
-        LOG_ERRNO_HELPER("nl_init_seq_helper()");
+        PRINT_PERROR(errno, "catch_shutdown_signals_helper()");
         return EXIT_FAILURE;
     }
 
     int exit_status = EXIT_FAILURE;
     int fd = nl_open_helper(NETLINK_NETFILTER);
     if (fd < 0) {
-        LOG_ERRNO_HELPER("nl_open_helper(NETLINK_NETFILTER)");
-        goto out_destroy_seq;
+        PRINT_PERROR(errno, "nl_open_helper(NETLINK_NETFILTER)");
+        return EXIT_FAILURE;
     }
 
     struct nfulnl_msg_config_cmd cmd = {
@@ -193,7 +193,7 @@ int main(int argc, char *argv[])
     };
 
     if (nfl_configure_helper(fd, group, NFULA_CFG_CMD, &cmd, sizeof(cmd)) < 0) {
-        LOG_ERRNO_HELPER("NFULNL_CFG_CMD_BIND");
+        PRINT_PERROR(errno, "NFULNL_CFG_CMD_BIND");
         goto out_close_fd;
     }
 
@@ -203,13 +203,13 @@ int main(int argc, char *argv[])
     };
 
     if (nfl_configure_helper(fd, group, NFULA_CFG_MODE, &mode, sizeof(mode)) < 0) {
-        LOG_ERRNO_HELPER("NFULNL_CFG_MODE");
+        PRINT_PERROR(errno, "NFULNL_CFG_MODE");
         goto out_close_fd;
     }
 
-    LOG_MSG_HELPER("bound to nflog group %u", group);
+    PRINT_INFO("bound to nflog group %u", group);
 
-    char nl_recv_buf[NL_BUF_SIZE_HELPER];
+    _Alignas(struct nlmsghdr) char nl_recv_buf[NL_BUF_SIZE_HELPER];
 
     while (should_shut_down_helper() == 0) {
         ssize_t received_bytes = nl_recv_or_shutdown_helper(fd, nl_recv_buf, sizeof(nl_recv_buf),
@@ -218,10 +218,10 @@ int main(int argc, char *argv[])
             if (errno == EINTR) {
                 continue;
             } else if (errno == ENOBUFS) {
-                LOG_MSG_HELPER("the kernel dropped packets, this socket overflowed");
+                PRINT_INFO("the kernel dropped packets, this socket overflowed");
                 continue;
             }
-            LOG_ERRNO_HELPER("nl_recv_helper()");
+            PRINT_PERROR(errno, "nl_recv_helper()");
             goto out_close_fd;
         }
 
@@ -235,12 +235,10 @@ int main(int argc, char *argv[])
         }
     }
 
-    LOG_MSG_HELPER("stopped by signal %d", get_shutdown_signal_helper());
+    PRINT_INFO("stopped by signal %d", get_shutdown_signal_helper());
     exit_status = 0;
 
 out_close_fd:
     close(fd);
-out_destroy_seq:
-    nl_destroy_seq_helper();
     return exit_status;
 }

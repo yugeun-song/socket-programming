@@ -4,7 +4,6 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -51,18 +50,18 @@ int main(void)
     sigset_t wait_signal_mask;
 
     if (catch_shutdown_signals_helper(&wait_signal_mask) < 0) {
-        LOG_ERRNO_HELPER("catch_shutdown_signals_helper()");
+        PRINT_PERROR(errno, "catch_shutdown_signals_helper()");
         return EXIT_FAILURE;
     }
     if (ignore_sigpipe_helper() < 0) {
-        LOG_ERRNO_HELPER("sigaction(SIGPIPE)");
+        PRINT_PERROR(errno, "sigaction(SIGPIPE)");
         return EXIT_FAILURE;
     }
 
     int pipe_fds[2];
 
     if (pipe2(pipe_fds, O_CLOEXEC) < 0) {
-        LOG_ERRNO_HELPER("pipe2()");
+        PRINT_PERROR(errno, "pipe2()");
         return EXIT_FAILURE;
     }
 
@@ -70,21 +69,21 @@ int main(void)
 
     int server_fd = tcp_listen_helper(PORT_HELPER, BACKLOG_HELPER);
     if (server_fd < 0) {
-        LOG_ERRNO_HELPER("tcp_listen_helper()");
+        PRINT_PERROR(errno, "tcp_listen_helper()");
         goto out_close_pipe;
     }
 
-    LOG_MSG_HELPER("listening on port %d", PORT_HELPER);
+    PRINT_INFO("listening on port %d", PORT_HELPER);
 
     struct sockaddr_in peer_addr = { 0 };
 
     int client_fd = tcp_accept_helper(server_fd, &peer_addr, &wait_signal_mask);
     if (client_fd < 0) {
         if (should_shut_down_helper() != 0) {
-            LOG_MSG_HELPER("stopped by signal %d", get_shutdown_signal_helper());
+            PRINT_INFO("stopped by signal %d", get_shutdown_signal_helper());
             exit_status = 0;
         } else {
-            LOG_ERRNO_HELPER("tcp_accept_helper()");
+            PRINT_PERROR(errno, "tcp_accept_helper()");
         }
         goto out_close_server;
     }
@@ -92,20 +91,20 @@ int main(void)
     char log_buf[ADDR_TEXT_MAX_HELPER] = { 0 };
 
     if (format_addr_helper(log_buf, sizeof(log_buf), &peer_addr) < 0) {
-        LOG_ERRNO_HELPER("format_addr_helper()");
+        PRINT_PERROR(errno, "format_addr_helper()");
         goto out_close_client;
     }
 
-    LOG_MSG_HELPER("accepted %s", log_buf);
+    PRINT_INFO("accepted %s", log_buf);
 
     for (;;) {
         if (wait_ready_or_shutdown_helper(client_fd, POLLIN, &wait_signal_mask) < 0) {
             if (should_shut_down_helper() != 0) {
-                LOG_MSG_HELPER("stopped by signal %d", get_shutdown_signal_helper());
+                PRINT_INFO("stopped by signal %d", get_shutdown_signal_helper());
             } else if (errno == ETIMEDOUT) {
-                LOG_MSG_HELPER("%s stopped answering, TCP gave up on the connection", log_buf);
+                PRINT_INFO("%s stopped answering, TCP gave up on the connection", log_buf);
             } else {
-                LOG_ERRNO_HELPER("wait_ready_or_shutdown_helper()");
+                PRINT_PERROR(errno, "wait_ready_or_shutdown_helper()");
             }
             break;
         }
@@ -116,28 +115,28 @@ int main(void)
             if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
                 continue;
             }
-            LOG_ERRNO_HELPER("splice(socket -> pipe)");
+            PRINT_PERROR(errno, "splice(socket -> pipe)");
             break;
         } else if (moved_bytes == 0) {
-            LOG_MSG_HELPER("%s closed the connection", log_buf);
+            PRINT_INFO("%s closed the connection", log_buf);
             break;
         }
 
-        LOG_RESULT_HELPER("relaying %zd bytes from %s", moved_bytes, log_buf);
+        PRINT_RESULT("relaying %zd bytes from %s", moved_bytes, log_buf);
 
         int splice_status = splice_all_helper(pipe_fds[PIPE_READ_HELPER], client_fd,
                                               (size_t)moved_bytes, &wait_signal_mask);
         if (splice_status < 0) {
             if (should_shut_down_helper() != 0) {
-                LOG_MSG_HELPER("stopped by signal %d", get_shutdown_signal_helper());
+                PRINT_INFO("stopped by signal %d", get_shutdown_signal_helper());
             } else if (errno == ETIMEDOUT) {
-                LOG_MSG_HELPER("%s stopped answering, TCP gave up on the connection", log_buf);
+                PRINT_INFO("%s stopped answering, TCP gave up on the connection", log_buf);
             } else {
-                LOG_ERRNO_HELPER("splice(pipe -> socket)");
+                PRINT_PERROR(errno, "splice(pipe -> socket)");
             }
             break;
         } else if (splice_status > 0) {
-            LOG_MSG_HELPER("the pipe ran dry before the relay finished");
+            PRINT_INFO("the pipe ran dry before the relay finished");
             break;
         }
     }

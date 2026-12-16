@@ -39,9 +39,9 @@ union addr_change {
 
 static void print_usage_helper(const char *program_name)
 {
-    fprintf(stderr, "usage: %s list\n", program_name);
-    fprintf(stderr, "       %s add <ifname> <addr>/<prefix>\n", program_name);
-    fprintf(stderr, "       %s del <ifname> <addr>/<prefix>\n", program_name);
+    PRINT_ERR("usage: %s list", program_name);
+    PRINT_ERR("       %s add <ifname> <addr>/<prefix>", program_name);
+    PRINT_ERR("       %s del <ifname> <addr>/<prefix>", program_name);
 }
 
 static int parse_cidr_helper(struct in_addr *mut_ip, unsigned char *mut_prefix,
@@ -83,6 +83,9 @@ static int parse_cidr_helper(struct in_addr *mut_ip, unsigned char *mut_prefix,
 static void print_addr_helper(const struct nlmsghdr *nl_header)
 {
     const struct ifaddrmsg *addr_info = NLMSG_DATA(nl_header);
+    if (nl_header->nlmsg_len < NLMSG_LENGTH(sizeof(*addr_info))) {
+        return;
+    }
     struct rtattr *attr_table[IFA_MAX + 1];
 
     nl_parse_attrs_helper(attr_table, IFA_MAX, IFA_RTA(addr_info), (int)IFA_PAYLOAD(nl_header));
@@ -98,15 +101,16 @@ static void print_addr_helper(const struct nlmsghdr *nl_header)
     char addr_text[INET6_ADDRSTRLEN] = { 0 };
     char name[IF_NAMESIZE] = { 0 };
 
-    if (inet_ntop(addr_info->ifa_family, RTA_DATA(addr_attr), addr_text,
-                  sizeof(addr_text)) == NULL) {
+    const void *addr = nl_attr_addr_helper(addr_attr, addr_info->ifa_family);
+    if (addr == NULL || inet_ntop(addr_info->ifa_family, addr, addr_text,
+                                  sizeof(addr_text)) == NULL) {
         return;
     }
     if (if_indextoname(addr_info->ifa_index, name) == NULL) {
         snprintf(name, sizeof(name), "%u", addr_info->ifa_index);
     }
 
-    LOG_RESULT_HELPER("%-10s %s/%u", name, addr_text, addr_info->ifa_prefixlen);
+    PRINT_RESULT("%-10s %s/%u", name, addr_text, addr_info->ifa_prefixlen);
 }
 
 static int list_addrs_helper(int fd)
@@ -124,7 +128,7 @@ static int list_addrs_helper(int fd)
         return -1;
     }
 
-    char nl_recv_buf[NL_BUF_SIZE_HELPER];
+    _Alignas(struct nlmsghdr) char nl_recv_buf[NL_BUF_SIZE_HELPER];
     int is_done = 0;
 
     while (is_done == 0) {
@@ -195,7 +199,7 @@ static int change_addr_helper(int fd, unsigned short msg_type, unsigned short ex
         return -1;
     }
 
-    char nl_recv_buf[NL_BUF_SIZE_HELPER];
+    _Alignas(struct nlmsghdr) char nl_recv_buf[NL_BUF_SIZE_HELPER];
 
     for (;;) {
         ssize_t received_bytes = nl_recv_or_shutdown_helper(fd, nl_recv_buf,
@@ -252,44 +256,37 @@ int main(int argc, char *argv[])
         }
         ifindex = if_nametoindex(argv[2]);
         if (ifindex == 0) {
-            LOG_ERRNO_HELPER("if_nametoindex()");
+            PRINT_PERROR(errno, "if_nametoindex()");
             return EXIT_FAILURE;
         }
         if (parse_cidr_helper(&ip, &prefix, argv[3]) < 0) {
-            LOG_MSG_HELPER("bad address '%s', expected <addr>/<prefix>", argv[3]);
+            PRINT_INFO("bad address '%s', expected <addr>/<prefix>", argv[3]);
             return EXIT_FAILURE;
         }
-    }
-
-    if (nl_init_seq_helper() < 0) {
-        LOG_ERRNO_HELPER("nl_init_seq_helper()");
-        return EXIT_FAILURE;
     }
 
     int result = -1;
     int fd = nl_open_helper(NETLINK_ROUTE);
     if (fd < 0) {
-        LOG_ERRNO_HELPER("nl_open_helper()");
-        goto out_destroy_seq;
+        PRINT_PERROR(errno, "nl_open_helper()");
+        return EXIT_FAILURE;
     }
 
     if (is_listing != 0) {
         result = list_addrs_helper(fd);
         if (result < 0) {
-            LOG_ERRNO_HELPER("RTM_GETADDR");
+            PRINT_PERROR(errno, "RTM_GETADDR");
         }
     } else {
         result = change_addr_helper(fd, msg_type, extra_flags, ifindex, &ip, prefix);
         if (result < 0) {
-            LOG_ERRNO_HELPER((msg_type == RTM_NEWADDR) ? "RTM_NEWADDR" : "RTM_DELADDR");
+            PRINT_PERROR(errno, "%s", (msg_type == RTM_NEWADDR) ? "RTM_NEWADDR" : "RTM_DELADDR");
         } else {
-            LOG_RESULT_HELPER("%s %s on %s", (msg_type == RTM_NEWADDR) ? "added" : "removed",
-                              argv[3], argv[2]);
+            PRINT_RESULT("%s %s on %s", (msg_type == RTM_NEWADDR) ? "added" : "removed",
+                         argv[3], argv[2]);
         }
     }
 
     close(fd);
-out_destroy_seq:
-    nl_destroy_seq_helper();
     return (result < 0) ? EXIT_FAILURE : 0;
 }

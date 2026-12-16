@@ -61,23 +61,18 @@ static void print_socket_helper(const struct nlmsghdr *nl_header)
         state = gs_state_names[diag_msg->idiag_state];
     }
 
-    LOG_RESULT_HELPER("%-12s %15s:%-5u %15s:%-5u uid %-5u inode %u", state, src_text,
-                      ntohs(diag_msg->id.idiag_sport), dst_text, ntohs(diag_msg->id.idiag_dport),
-                      diag_msg->idiag_uid, diag_msg->idiag_inode);
+    PRINT_RESULT("%-12s %15s:%-5u %15s:%-5u uid %-5u inode %u", state, src_text,
+                 ntohs(diag_msg->id.idiag_sport), dst_text, ntohs(diag_msg->id.idiag_dport),
+                 diag_msg->idiag_uid, diag_msg->idiag_inode);
 }
 
 int main(void)
 {
-    if (nl_init_seq_helper() < 0) {
-        LOG_ERRNO_HELPER("nl_init_seq_helper()");
-        return EXIT_FAILURE;
-    }
-
     int exit_status = EXIT_FAILURE;
     int fd = nl_open_helper(NETLINK_SOCK_DIAG);
     if (fd < 0) {
-        LOG_ERRNO_HELPER("nl_open_helper(NETLINK_SOCK_DIAG)");
-        goto out_destroy_seq;
+        PRINT_PERROR(errno, "nl_open_helper(NETLINK_SOCK_DIAG)");
+        return EXIT_FAILURE;
     }
 
     unsigned int seq = nl_get_next_seq_helper();
@@ -92,11 +87,11 @@ int main(void)
     request.diag.idiag_states = ~0U;
 
     if (nl_send_helper(fd, &request, request.nl_header.nlmsg_len) < 0) {
-        LOG_ERRNO_HELPER("nl_send_helper()");
+        PRINT_PERROR(errno, "nl_send_helper()");
         goto out_close_fd;
     }
 
-    char nl_recv_buf[NL_BUF_SIZE_HELPER];
+    _Alignas(struct nlmsghdr) char nl_recv_buf[NL_BUF_SIZE_HELPER];
     unsigned int sockets = 0;
     int is_done = 0;
 
@@ -107,7 +102,7 @@ int main(void)
             if (errno == EINTR) {
                 continue;
             }
-            LOG_ERRNO_HELPER("nl_recv_helper()");
+            PRINT_PERROR(errno, "nl_recv_helper()");
             goto out_close_fd;
         }
 
@@ -119,19 +114,19 @@ int main(void)
                 continue;
             }
             if ((nl_header->nlmsg_flags & NLM_F_DUMP_INTR) != 0) {
-                LOG_MSG_HELPER("dump raced with a socket change, result is incomplete");
+                PRINT_INFO("dump raced with a socket change, result is incomplete");
                 goto out_close_fd;
             }
             if (nl_header->nlmsg_type == NLMSG_DONE) {
                 if (nl_check_done_helper(nl_header) < 0) {
-                    LOG_ERRNO_HELPER("SOCK_DIAG_BY_FAMILY");
+                    PRINT_PERROR(errno, "SOCK_DIAG_BY_FAMILY");
                     goto out_close_fd;
                 }
                 is_done = 1;
                 break;
             }
             if (nl_check_error_helper(nl_header) < 0) {
-                LOG_ERRNO_HELPER("SOCK_DIAG_BY_FAMILY");
+                PRINT_PERROR(errno, "SOCK_DIAG_BY_FAMILY");
                 goto out_close_fd;
             }
             if (nl_header->nlmsg_type == SOCK_DIAG_BY_FAMILY) {
@@ -141,12 +136,10 @@ int main(void)
         }
     }
 
-    LOG_RESULT_HELPER("%u IPv4 TCP sockets", sockets);
+    PRINT_RESULT("%u IPv4 TCP sockets", sockets);
     exit_status = 0;
 
 out_close_fd:
     close(fd);
-out_destroy_seq:
-    nl_destroy_seq_helper();
     return exit_status;
 }

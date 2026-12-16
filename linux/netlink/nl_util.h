@@ -22,11 +22,12 @@ int nl_add_attr_helper(struct nlmsghdr *mut_nl_header, size_t capacity, unsigned
 void nl_parse_attrs_helper(struct rtattr **mut_attr_table, unsigned short max,
                            const struct rtattr *attrs, int len);
 
+const char *nl_attr_string_helper(const struct rtattr *attr_nullable);
+const void *nl_attr_addr_helper(const struct rtattr *attr_nullable, int family);
+
 int nl_check_error_helper(const struct nlmsghdr *nl_header);
 int nl_check_done_helper(const struct nlmsghdr *nl_header);
 
-int nl_init_seq_helper(void);
-void nl_destroy_seq_helper(void);
 unsigned int nl_get_next_seq_helper(void);
 
 #endif /* NETLINK_NL_UTIL_H */

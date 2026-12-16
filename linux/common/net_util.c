@@ -6,15 +6,20 @@
 #include <errno.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
-static volatile sig_atomic_t gs_shutdown_signal_number;
+_Static_assert(ATOMIC_INT_LOCK_FREE == 2, "shutdown signal requires lock-free int");
+
+static atomic_int gs_shutdown_signal_number;
 
 static void handle_shutdown_signal_helper(int signal_number)
 {
-    gs_shutdown_signal_number = signal_number;
+    atomic_store_explicit(&gs_shutdown_signal_number, signal_number, memory_order_relaxed);
 }
 
 static int bind_inet_helper(int sock_type, unsigned short port)
@@ -66,14 +71,16 @@ static int wait_connected_helper(int fd, const sigset_t *wait_signal_mask_nullab
     return 0;
 }
 
+static void close_connect_fd_helper(void *mut_arg)
+{
+    const int *fd = mut_arg;
+
+    close_keeping_errno_helper(*fd);
+}
+
 static int connect_inet_helper(int sock_type, const char *host, unsigned short port,
                                const sigset_t *wait_signal_mask_nullable)
 {
-    int fd = socket(AF_INET, sock_type | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-    if (fd < 0) {
-        return -1;
-    }
-
     struct sockaddr_in peer_addr = {
         .sin_family = AF_INET,
         .sin_port = htons(port)
@@ -81,23 +88,27 @@ static int connect_inet_helper(int sock_type, const char *host, unsigned short p
 
     if (inet_pton(AF_INET, host, &peer_addr.sin_addr) != 1) {
         errno = EINVAL;
-        goto out_close_fd;
+        return -1;
     }
 
-    if (connect(fd, (struct sockaddr *)&peer_addr, sizeof(peer_addr)) < 0) {
-        if (errno != EINPROGRESS && errno != EINTR) {
-            goto out_close_fd;
-        }
-        if (wait_connected_helper(fd, wait_signal_mask_nullable) < 0) {
-            goto out_close_fd;
+    int fd = socket(AF_INET, sock_type | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (fd < 0) {
+        return -1;
+    }
+
+    int result = -1;
+    pthread_cleanup_push(close_connect_fd_helper, &fd);
+
+    if (connect(fd, (struct sockaddr *)&peer_addr, sizeof(peer_addr)) == 0) {
+        result = fd;
+    } else if (errno == EINPROGRESS || errno == EINTR) {
+        if (wait_connected_helper(fd, wait_signal_mask_nullable) == 0) {
+            result = fd;
         }
     }
 
-    return fd;
-
-out_close_fd:
-    close_keeping_errno_helper(fd);
-    return -1;
+    pthread_cleanup_pop(result < 0);
+    return result;
 }
 
 void close_keeping_errno_helper(int fd)
@@ -178,6 +189,12 @@ int udp_connect_helper(const char *host, unsigned short port)
 
 int wait_ready_or_shutdown_helper(int fd, short events, const sigset_t *wait_signal_mask_nullable)
 {
+    const struct timespec shutdown_check_interval = { .tv_nsec = 100000000 };
+    if (fd < 0) {
+        errno = EBADF;
+        return -1;
+    }
+
     struct pollfd poll_target = {
         .fd = fd,
         .events = events
@@ -185,10 +202,20 @@ int wait_ready_or_shutdown_helper(int fd, short events, const sigset_t *wait_sig
 
     for (;;) {
         if (should_shut_down_helper() != 0) {
+            errno = EINTR;
             return -1;
         }
 
-        int poll_status = ppoll(&poll_target, 1, NULL, wait_signal_mask_nullable);
+        int poll_status = ppoll(&poll_target, 1, &shutdown_check_interval,
+                                wait_signal_mask_nullable);
+        if (should_shut_down_helper() != 0) {
+            errno = EINTR;
+            return -1;
+        }
+        if (poll_status > 0 && (poll_target.revents & POLLNVAL) != 0) {
+            errno = EBADF;
+            return -1;
+        }
         if (poll_status > 0) {
             return poll_status;
         }
@@ -206,7 +233,7 @@ ssize_t recv_or_shutdown_helper(int fd, void *mut_recv_buf, size_t len,
             return -1;
         }
 
-        ssize_t received_bytes = recv(fd, mut_recv_buf, len, 0);
+        ssize_t received_bytes = recv(fd, mut_recv_buf, len, MSG_DONTWAIT);
         if (received_bytes >= 0) {
             return received_bytes;
         }
@@ -226,7 +253,7 @@ ssize_t recvfrom_or_shutdown_helper(int fd, void *mut_recv_buf, size_t len,
         }
 
         socklen_t peer_addr_len = sizeof(*mut_peer_addr);
-        ssize_t received_bytes = recvfrom(fd, mut_recv_buf, len, 0,
+        ssize_t received_bytes = recvfrom(fd, mut_recv_buf, len, MSG_DONTWAIT,
                                           (struct sockaddr *)mut_peer_addr, &peer_addr_len);
         if (received_bytes >= 0) {
             if (peer_addr_len != sizeof(*mut_peer_addr) || mut_peer_addr->sin_family != AF_INET) {
@@ -252,11 +279,16 @@ int send_all_or_shutdown_helper(int fd, const void *send_buf, size_t len,
             return -1;
         }
 
-        ssize_t sent_bytes = send(fd, data + sent_total, len - sent_total, MSG_NOSIGNAL);
+        const int flags = MSG_NOSIGNAL | MSG_DONTWAIT;
+        ssize_t sent_bytes = send(fd, data + sent_total, len - sent_total, flags);
         if (sent_bytes < 0) {
             if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
                 continue;
             }
+            return -1;
+        }
+        if (sent_bytes == 0) {
+            errno = EIO;
             return -1;
         }
         sent_total += (size_t)sent_bytes;
@@ -343,15 +375,17 @@ int catch_shutdown_signals_helper(sigset_t *mut_wait_signal_mask)
         errno = mask_error_code;
         return -1;
     }
+    sigdelset(mut_wait_signal_mask, SIGINT);
+    sigdelset(mut_wait_signal_mask, SIGTERM);
     return 0;
 }
 
 int should_shut_down_helper(void)
 {
-    return gs_shutdown_signal_number != 0;
+    return get_shutdown_signal_helper() != 0;
 }
 
 int get_shutdown_signal_helper(void)
 {
-    return (int)gs_shutdown_signal_number;
+    return atomic_load_explicit(&gs_shutdown_signal_number, memory_order_relaxed);
 }

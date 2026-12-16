@@ -3,7 +3,6 @@
 #include <errno.h>
 #include <netinet/in.h>
 #include <poll.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -52,7 +51,10 @@ static int drain_completions_helper(int fd, struct zc_stats *mut_stats, int shou
     }
 
     const struct cmsghdr *cmsg = CMSG_FIRSTHDR(&msg);
-    if (cmsg == NULL || cmsg->cmsg_level != IPPROTO_IP || cmsg->cmsg_type != IP_RECVERR) {
+    if ((msg.msg_flags & MSG_CTRUNC) != 0 || cmsg == NULL ||
+        cmsg->cmsg_len < CMSG_LEN(sizeof(struct sock_extended_err)) ||
+        cmsg->cmsg_len > msg.msg_controllen || cmsg->cmsg_level != IPPROTO_IP ||
+        cmsg->cmsg_type != IP_RECVERR) {
         errno = EPROTO;
         return -1;
     }
@@ -80,7 +82,7 @@ int main(int argc, char *argv[])
 
     char *send_buf = malloc(CHUNK_SIZE_HELPER);
     if (send_buf == NULL) {
-        LOG_ERRNO_HELPER("malloc()");
+        PRINT_PERROR(errno, "malloc()");
         return EXIT_FAILURE;
     }
     memset(send_buf, 'z', CHUNK_SIZE_HELPER);
@@ -89,24 +91,24 @@ int main(int argc, char *argv[])
 
     int fd = tcp_connect_helper(host, PORT_HELPER, NULL);
     if (fd < 0) {
-        LOG_ERRNO_HELPER("tcp_connect_helper()");
+        PRINT_PERROR(errno, "tcp_connect_helper()");
         goto out_free_send_buf;
     }
 
     char log_buf[ADDR_TEXT_MAX_HELPER] = { 0 };
 
     if (format_peer_helper(fd, log_buf, sizeof(log_buf)) < 0) {
-        LOG_ERRNO_HELPER("format_peer_helper()");
+        PRINT_PERROR(errno, "format_peer_helper()");
         goto out_close_fd;
     }
 
-    LOG_MSG_HELPER("connected to %s", log_buf);
+    PRINT_INFO("connected to %s", log_buf);
 
     int is_zerocopy_enabled = 1;
 
     if (setsockopt(fd, SOL_SOCKET, SO_ZEROCOPY, &is_zerocopy_enabled,
                    sizeof(is_zerocopy_enabled)) < 0) {
-        LOG_ERRNO_HELPER("setsockopt(SO_ZEROCOPY)");
+        PRINT_PERROR(errno, "setsockopt(SO_ZEROCOPY)");
         goto out_close_fd;
     }
 
@@ -120,7 +122,7 @@ int main(int argc, char *argv[])
 
         while (offset < CHUNK_SIZE_HELPER) {
             if (wait_ready_or_shutdown_helper(fd, POLLOUT, NULL) < 0) {
-                LOG_ERRNO_HELPER("wait_ready_or_shutdown_helper()");
+                PRINT_PERROR(errno, "wait_ready_or_shutdown_helper()");
                 has_failed = 1;
                 break;
             }
@@ -131,7 +133,12 @@ int main(int argc, char *argv[])
                 if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
                     continue;
                 }
-                LOG_ERRNO_HELPER("send()");
+                PRINT_PERROR(errno, "send()");
+                has_failed = 1;
+                break;
+            }
+            if (sent_bytes == 0) {
+                PRINT_ERR("send() made no progress");
                 has_failed = 1;
                 break;
             }
@@ -141,7 +148,7 @@ int main(int argc, char *argv[])
         sent += offset;
 
         if (drain_completions_helper(fd, &stats, 0, NULL) < 0) {
-            LOG_ERRNO_HELPER("recvmsg(MSG_ERRQUEUE)");
+            PRINT_PERROR(errno, "recvmsg(MSG_ERRQUEUE)");
             has_failed = 1;
         }
     }
@@ -149,17 +156,19 @@ int main(int argc, char *argv[])
     while (stats.completed < pending) {
         int drain_status = drain_completions_helper(fd, &stats, 1, NULL);
         if (drain_status < 0) {
-            LOG_ERRNO_HELPER("recvmsg(MSG_ERRQUEUE)");
+            PRINT_PERROR(errno, "recvmsg(MSG_ERRQUEUE)");
+            has_failed = 1;
             break;
         } else if (drain_status == 0) {
-            LOG_MSG_HELPER("%u notifications missing", pending - stats.completed);
+            PRINT_ERR("%u notifications missing", pending - stats.completed);
+            has_failed = 1;
             break;
         }
     }
 
-    LOG_RESULT_HELPER("sent %llu bytes to %s in %u zero-copy send() calls", sent, log_buf, pending);
-    LOG_RESULT_HELPER("%u notifications, %u ranges the kernel copied", stats.completed,
-                      stats.copied);
+    PRINT_RESULT("sent %llu bytes to %s in %u zero-copy send() calls", sent, log_buf, pending);
+    PRINT_RESULT("%u notifications, %u ranges the kernel copied", stats.completed,
+                 stats.copied);
     exit_status = (has_failed != 0) ? EXIT_FAILURE : 0;
 
 out_close_fd:

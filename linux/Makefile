@@ -3,6 +3,7 @@ STD := gnu11
 SCRIPTS_DIR := ../scripts
 CPPFLAGS_EXTRA := -I.
 CFLAGS_EXTRA := -pthread
+LDFLAGS_EXTRA := -Wl,-z,now
 LDLIBS := -pthread
 
 SRC_DIRS := tcp udp zerocopy netlink epoll unix_domain

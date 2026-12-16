@@ -37,23 +37,28 @@ static void handle_report_signal_helper(int signal_number)
 static void print_link_event_helper(const struct nlmsghdr *nl_header)
 {
     const struct ifinfomsg *link_info = NLMSG_DATA(nl_header);
+    if (nl_header->nlmsg_len < NLMSG_LENGTH(sizeof(*link_info))) {
+        return;
+    }
     struct rtattr *attr_table[IFLA_MAX + 1];
 
     nl_parse_attrs_helper(attr_table, IFLA_MAX, IFLA_RTA(link_info), (int)IFLA_PAYLOAD(nl_header));
 
-    const char *link_name = "?";
-
-    if (attr_table[IFLA_IFNAME] != NULL) {
-        link_name = RTA_DATA(attr_table[IFLA_IFNAME]);
+    const char *link_name = nl_attr_string_helper(attr_table[IFLA_IFNAME]);
+    if (link_name == NULL) {
+        link_name = "?";
     }
 
-    LOG_RESULT_HELPER("%s %-10s %s", (nl_header->nlmsg_type == RTM_NEWLINK) ? "link+" : "link-",
-                      link_name, ((link_info->ifi_flags & IFF_UP) != 0) ? "UP" : "DOWN");
+    PRINT_RESULT("%s %-10s %s", (nl_header->nlmsg_type == RTM_NEWLINK) ? "link+" : "link-",
+                 link_name, ((link_info->ifi_flags & IFF_UP) != 0) ? "UP" : "DOWN");
 }
 
 static void print_addr_event_helper(const struct nlmsghdr *nl_header)
 {
     const struct ifaddrmsg *addr_info = NLMSG_DATA(nl_header);
+    if (nl_header->nlmsg_len < NLMSG_LENGTH(sizeof(*addr_info))) {
+        return;
+    }
     struct rtattr *attr_table[IFA_MAX + 1];
 
     nl_parse_attrs_helper(attr_table, IFA_MAX, IFA_RTA(addr_info), (int)IFA_PAYLOAD(nl_header));
@@ -69,21 +74,25 @@ static void print_addr_event_helper(const struct nlmsghdr *nl_header)
     char addr_text[INET6_ADDRSTRLEN] = { 0 };
     char link_name[IF_NAMESIZE] = { 0 };
 
-    if (inet_ntop(addr_info->ifa_family, RTA_DATA(addr_attr), addr_text,
-                  sizeof(addr_text)) == NULL) {
+    const void *addr = nl_attr_addr_helper(addr_attr, addr_info->ifa_family);
+    if (addr == NULL || inet_ntop(addr_info->ifa_family, addr, addr_text,
+                                  sizeof(addr_text)) == NULL) {
         return;
     }
     if (if_indextoname(addr_info->ifa_index, link_name) == NULL) {
         snprintf(link_name, sizeof(link_name), "%u", addr_info->ifa_index);
     }
 
-    LOG_RESULT_HELPER("%s %s/%u dev %s", (nl_header->nlmsg_type == RTM_NEWADDR) ? "addr+" : "addr-",
-                      addr_text, addr_info->ifa_prefixlen, link_name);
+    PRINT_RESULT("%s %s/%u dev %s", (nl_header->nlmsg_type == RTM_NEWADDR) ? "addr+" : "addr-",
+                 addr_text, addr_info->ifa_prefixlen, link_name);
 }
 
 static void print_route_event_helper(const struct nlmsghdr *nl_header)
 {
     const struct rtmsg *route_info = NLMSG_DATA(nl_header);
+    if (nl_header->nlmsg_len < NLMSG_LENGTH(sizeof(*route_info))) {
+        return;
+    }
     struct rtattr *attr_table[RTA_MAX + 1];
 
     nl_parse_attrs_helper(attr_table, RTA_MAX, RTM_RTA(route_info), (int)RTM_PAYLOAD(nl_header));
@@ -92,14 +101,17 @@ static void print_route_event_helper(const struct nlmsghdr *nl_header)
 
     if (attr_table[RTA_DST] == NULL) {
         snprintf(addr_text, sizeof(addr_text), "default");
-    } else if (inet_ntop(route_info->rtm_family, RTA_DATA(attr_table[RTA_DST]), addr_text,
-                         sizeof(addr_text)) == NULL) {
-        return;
+    } else {
+        const void *addr = nl_attr_addr_helper(attr_table[RTA_DST], route_info->rtm_family);
+        if (addr == NULL || inet_ntop(route_info->rtm_family, addr, addr_text,
+                                      sizeof(addr_text)) == NULL) {
+            return;
+        }
     }
 
-    LOG_RESULT_HELPER("%s %s/%u table %u",
-                      (nl_header->nlmsg_type == RTM_NEWROUTE) ? "route+" : "route-", addr_text,
-                      route_info->rtm_dst_len, route_info->rtm_table);
+    PRINT_RESULT("%s %s/%u table %u",
+                 (nl_header->nlmsg_type == RTM_NEWROUTE) ? "route+" : "route-", addr_text,
+                 route_info->rtm_dst_len, route_info->rtm_table);
 }
 
 int main(void)
@@ -113,42 +125,43 @@ int main(void)
     sigset_t wait_signal_mask;
 
     if (catch_shutdown_signals_helper(&wait_signal_mask) < 0) {
-        LOG_ERRNO_HELPER("catch_shutdown_signals_helper()");
+        PRINT_PERROR(errno, "catch_shutdown_signals_helper()");
         return EXIT_FAILURE;
     }
     if (register_signal_handler_helper(SIGUSR1, handle_report_signal_helper, SA_RESTART) < 0) {
-        LOG_ERRNO_HELPER("sigaction(SIGUSR1)");
+        PRINT_PERROR(errno, "sigaction(SIGUSR1)");
         return EXIT_FAILURE;
     }
 
     sigset_t signals_to_block;
 
     if (sigemptyset(&signals_to_block) < 0) {
-        LOG_ERRNO_HELPER("sigemptyset()");
+        PRINT_PERROR(errno, "sigemptyset()");
         return EXIT_FAILURE;
     }
-    if (sigaddset(&signals_to_block, SIGUSR1) < 0) {
-        LOG_ERRNO_HELPER("sigaddset()");
+    if (sigaddset(&signals_to_block, SIGUSR1) < 0 ||
+        sigdelset(&wait_signal_mask, SIGUSR1) < 0) {
+        PRINT_PERROR(errno, "failed to configure SIGUSR1 masks");
         return EXIT_FAILURE;
     }
 
     int mask_error_code = pthread_sigmask(SIG_BLOCK, &signals_to_block, NULL);
     if (mask_error_code != 0) {
         errno = mask_error_code;
-        LOG_ERRNO_HELPER("pthread_sigmask()");
+        PRINT_PERROR(errno, "pthread_sigmask()");
         return EXIT_FAILURE;
     }
 
     int fd = nl_open_helper(NETLINK_ROUTE);
     if (fd < 0) {
-        LOG_ERRNO_HELPER("nl_open_helper()");
+        PRINT_PERROR(errno, "nl_open_helper()");
         return EXIT_FAILURE;
     }
 
     int exit_status = EXIT_FAILURE;
 
     if (nl_set_rcvbuf_helper(fd, RCVBUF_BYTES_HELPER) < 0) {
-        LOG_ERRNO_HELPER("setsockopt(SO_RCVBUF)");
+        PRINT_PERROR(errno, "setsockopt(SO_RCVBUF)");
         goto out_close_fd;
     }
 
@@ -156,23 +169,24 @@ int main(void)
 
     for (size_t i = 0; i < group_count; ++i) {
         if (nl_join_group_helper(fd, s_event_groups[i]) < 0) {
-            LOG_ERRNO_HELPER("setsockopt(NETLINK_ADD_MEMBERSHIP)");
+            PRINT_PERROR(errno, "setsockopt(NETLINK_ADD_MEMBERSHIP)");
             goto out_close_fd;
         }
     }
 
-    LOG_MSG_HELPER("watching link, address and IPv4 route events");
+    PRINT_INFO("watching link, address and IPv4 route events");
 
     struct event_counts counts = { 0 };
-    char nl_recv_buf[NL_BUF_SIZE_HELPER];
+    _Alignas(struct nlmsghdr) char nl_recv_buf[NL_BUF_SIZE_HELPER];
 
     while (should_shut_down_helper() == 0) {
         int report_signal_number = (int)gs_report_signal_number;
         if (report_signal_number != 0) {
             gs_report_signal_number = 0;
-            LOG_MSG_HELPER("signal %d: %llu link, %llu address, %llu route events, %llu overruns so far",
-                           report_signal_number, counts.links, counts.addrs, counts.routes,
-                           counts.overruns);
+            PRINT_INFO("signal %d: %llu link, %llu address, "
+                       "%llu route events, %llu overruns so far",
+                       report_signal_number, counts.links, counts.addrs, counts.routes,
+                       counts.overruns);
         }
 
         ssize_t received_bytes = nl_recv_or_shutdown_helper(fd, nl_recv_buf, sizeof(nl_recv_buf),
@@ -182,10 +196,10 @@ int main(void)
                 continue;
             } else if (errno == ENOBUFS) {
                 ++counts.overruns;
-                LOG_MSG_HELPER("the kernel dropped events, this socket overflowed");
+                PRINT_INFO("the kernel dropped events, this socket overflowed");
                 continue;
             }
-            LOG_ERRNO_HELPER("nl_recv_helper()");
+            PRINT_PERROR(errno, "nl_recv_helper()");
             goto out_close_fd;
         }
 
@@ -215,7 +229,7 @@ int main(void)
         }
     }
 
-    LOG_MSG_HELPER("stopped by signal %d", get_shutdown_signal_helper());
+    PRINT_INFO("stopped by signal %d", get_shutdown_signal_helper());
     exit_status = 0;
 
 out_close_fd:

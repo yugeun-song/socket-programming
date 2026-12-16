@@ -3,7 +3,6 @@
 #include <errno.h>
 #include <linux/genetlink.h>
 #include <linux/netlink.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -42,39 +41,36 @@ static void print_family_helper(const struct nlmsghdr *nl_header)
                           (const struct rtattr *)(message_data + GENL_HDRLEN),
                           (int)NLMSG_PAYLOAD(nl_header, GENL_HDRLEN));
 
-    const char *name = "?";
+    const char *name = nl_attr_string_helper(attr_table[CTRL_ATTR_FAMILY_NAME]);
     unsigned short id = 0;
     unsigned int version = 0;
     unsigned int groups = 0;
 
-    if (attr_table[CTRL_ATTR_FAMILY_NAME] != NULL) {
-        name = RTA_DATA(attr_table[CTRL_ATTR_FAMILY_NAME]);
+    if (name == NULL) {
+        name = "?";
     }
-    if (attr_table[CTRL_ATTR_FAMILY_ID] != NULL) {
+    if (attr_table[CTRL_ATTR_FAMILY_ID] != NULL &&
+        RTA_PAYLOAD(attr_table[CTRL_ATTR_FAMILY_ID]) == sizeof(id)) {
         memcpy(&id, RTA_DATA(attr_table[CTRL_ATTR_FAMILY_ID]), sizeof(id));
     }
-    if (attr_table[CTRL_ATTR_VERSION] != NULL) {
+    if (attr_table[CTRL_ATTR_VERSION] != NULL &&
+        RTA_PAYLOAD(attr_table[CTRL_ATTR_VERSION]) == sizeof(version)) {
         memcpy(&version, RTA_DATA(attr_table[CTRL_ATTR_VERSION]), sizeof(version));
     }
     if (attr_table[CTRL_ATTR_MCAST_GROUPS] != NULL) {
         groups = count_nested_helper(attr_table[CTRL_ATTR_MCAST_GROUPS]);
     }
 
-    LOG_RESULT_HELPER("id %-4u v%-2u %-20s %u multicast groups", id, version, name, groups);
+    PRINT_RESULT("id %-4u v%-2u %-20s %u multicast groups", id, version, name, groups);
 }
 
 int main(void)
 {
-    if (nl_init_seq_helper() < 0) {
-        LOG_ERRNO_HELPER("nl_init_seq_helper()");
-        return EXIT_FAILURE;
-    }
-
     int exit_status = EXIT_FAILURE;
     int fd = nl_open_helper(NETLINK_GENERIC);
     if (fd < 0) {
-        LOG_ERRNO_HELPER("nl_open_helper(NETLINK_GENERIC)");
-        goto out_destroy_seq;
+        PRINT_PERROR(errno, "nl_open_helper(NETLINK_GENERIC)");
+        return EXIT_FAILURE;
     }
 
     unsigned int seq = nl_get_next_seq_helper();
@@ -88,11 +84,11 @@ int main(void)
     request.genl.version = 1;
 
     if (nl_send_helper(fd, &request, request.nl_header.nlmsg_len) < 0) {
-        LOG_ERRNO_HELPER("nl_send_helper()");
+        PRINT_PERROR(errno, "nl_send_helper()");
         goto out_close_fd;
     }
 
-    char nl_recv_buf[NL_BUF_SIZE_HELPER];
+    _Alignas(struct nlmsghdr) char nl_recv_buf[NL_BUF_SIZE_HELPER];
     unsigned int families = 0;
     int is_done = 0;
 
@@ -103,7 +99,7 @@ int main(void)
             if (errno == EINTR) {
                 continue;
             }
-            LOG_ERRNO_HELPER("nl_recv_helper()");
+            PRINT_PERROR(errno, "nl_recv_helper()");
             goto out_close_fd;
         }
 
@@ -115,19 +111,19 @@ int main(void)
                 continue;
             }
             if ((nl_header->nlmsg_flags & NLM_F_DUMP_INTR) != 0) {
-                LOG_MSG_HELPER("dump raced with a family change, result is incomplete");
+                PRINT_INFO("dump raced with a family change, result is incomplete");
                 goto out_close_fd;
             }
             if (nl_header->nlmsg_type == NLMSG_DONE) {
                 if (nl_check_done_helper(nl_header) < 0) {
-                    LOG_ERRNO_HELPER("CTRL_CMD_GETFAMILY");
+                    PRINT_PERROR(errno, "CTRL_CMD_GETFAMILY");
                     goto out_close_fd;
                 }
                 is_done = 1;
                 break;
             }
             if (nl_check_error_helper(nl_header) < 0) {
-                LOG_ERRNO_HELPER("CTRL_CMD_GETFAMILY");
+                PRINT_PERROR(errno, "CTRL_CMD_GETFAMILY");
                 goto out_close_fd;
             }
             if (nl_header->nlmsg_type == GENL_ID_CTRL) {
@@ -137,12 +133,10 @@ int main(void)
         }
     }
 
-    LOG_RESULT_HELPER("%u generic netlink families", families);
+    PRINT_RESULT("%u generic netlink families", families);
     exit_status = 0;
 
 out_close_fd:
     close(fd);
-out_destroy_seq:
-    nl_destroy_seq_helper();
     return exit_status;
 }

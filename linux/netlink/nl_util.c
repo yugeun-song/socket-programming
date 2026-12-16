@@ -1,25 +1,29 @@
-#define _DEFAULT_SOURCE
+#define _GNU_SOURCE
 
 #include "netlink/nl_util.h"
 
 #include <errno.h>
+#include <limits.h>
+#include <netinet/in.h>
 #include <poll.h>
-#include <pthread.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
 #include "common/net_util.h"
 
-static pthread_mutex_t gs_seq_counter_lock;
-static unsigned int gs_seq_counter;
+_Static_assert(ATOMIC_INT_LOCK_FREE == 2, "netlink sequence requires lock-free int");
+
+static atomic_uint gs_seq_counter;
 
 static ssize_t nl_recv_helper(int fd, void *mut_recv_buf, size_t len)
 {
     struct sockaddr_nl from = { 0 };
     socklen_t from_len = sizeof(from);
 
-    ssize_t received_bytes = recvfrom(fd, mut_recv_buf, len, MSG_TRUNC, (struct sockaddr *)&from,
+    const int flags = MSG_TRUNC | MSG_DONTWAIT;
+    ssize_t received_bytes = recvfrom(fd, mut_recv_buf, len, flags, (struct sockaddr *)&from,
                                       &from_len);
     if (received_bytes < 0) {
         return -1;
@@ -97,18 +101,60 @@ int nl_send_helper(int fd, const void *msg, size_t len)
 ssize_t nl_recv_or_shutdown_helper(int fd, void *mut_recv_buf, size_t len,
                                    const sigset_t *wait_signal_mask_nullable)
 {
-    if (wait_ready_or_shutdown_helper(fd, POLLIN, wait_signal_mask_nullable) < 0) {
+    if (fd < 0) {
+        errno = EBADF;
         return -1;
     }
-    return nl_recv_helper(fd, mut_recv_buf, len);
+
+    for (;;) {
+        if (wait_signal_mask_nullable != NULL) {
+            struct pollfd target = { .fd = fd, .events = POLLIN };
+            const struct timespec interval = { .tv_nsec = 100000000 };
+
+            if (should_shut_down_helper() != 0) {
+                errno = EINTR;
+                return -1;
+            }
+
+            int status = ppoll(&target, 1, &interval, wait_signal_mask_nullable);
+            if (status < 0) {
+                return -1;
+            }
+            if ((target.revents & POLLNVAL) != 0) {
+                errno = EBADF;
+                return -1;
+            }
+            if (should_shut_down_helper() != 0) {
+                errno = EINTR;
+                return -1;
+            }
+            if (status == 0) {
+                continue;
+            }
+        } else if (wait_ready_or_shutdown_helper(fd, POLLIN, NULL) < 0) {
+            return -1;
+        }
+
+        ssize_t received_bytes = nl_recv_helper(fd, mut_recv_buf, len);
+        if (received_bytes >= 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) {
+            return received_bytes;
+        }
+    }
 }
 
 int nl_add_attr_helper(struct nlmsghdr *mut_nl_header, size_t capacity, unsigned short type,
                        const void *data_nullable, unsigned short len)
 {
-    size_t header_space = NLMSG_ALIGN(mut_nl_header->nlmsg_len);
+    if (mut_nl_header->nlmsg_len < NLMSG_HDRLEN || mut_nl_header->nlmsg_len > capacity ||
+        mut_nl_header->nlmsg_len > UINT_MAX - (NLMSG_ALIGNTO - 1) ||
+        (len > 0 && data_nullable == NULL) || RTA_LENGTH(len) > USHRT_MAX) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    size_t header_space = NLMSG_ALIGN((size_t)mut_nl_header->nlmsg_len);
     size_t needed_size = header_space + RTA_SPACE(len);
-    if (needed_size > capacity) {
+    if (needed_size > capacity || needed_size > UINT_MAX) {
         errno = ENOBUFS;
         return -1;
     }
@@ -148,6 +194,32 @@ void nl_parse_attrs_helper(struct rtattr **mut_attr_table, unsigned short max,
     }
 }
 
+const char *nl_attr_string_helper(const struct rtattr *attr_nullable)
+{
+    if (attr_nullable == NULL) {
+        return NULL;
+    }
+
+    const char *text = RTA_DATA(attr_nullable);
+    return (memchr(text, '\0', RTA_PAYLOAD(attr_nullable)) != NULL) ? text : NULL;
+}
+
+const void *nl_attr_addr_helper(const struct rtattr *attr_nullable, int family)
+{
+    size_t size;
+    if (family == AF_INET) {
+        size = sizeof(struct in_addr);
+    } else if (family == AF_INET6) {
+        size = sizeof(struct in6_addr);
+    } else {
+        return NULL;
+    }
+    if (attr_nullable == NULL || RTA_PAYLOAD(attr_nullable) != size) {
+        return NULL;
+    }
+    return RTA_DATA(attr_nullable);
+}
+
 int nl_check_error_helper(const struct nlmsghdr *nl_header)
 {
     if (nl_header->nlmsg_type != NLMSG_ERROR) {
@@ -164,7 +236,7 @@ int nl_check_error_helper(const struct nlmsghdr *nl_header)
         return 0;
     }
 
-    errno = -error_msg->error;
+    errno = (error_msg->error < 0 && error_msg->error != INT_MIN) ? -error_msg->error : EBADMSG;
     return -1;
 }
 
@@ -172,8 +244,12 @@ int nl_check_done_helper(const struct nlmsghdr *nl_header)
 {
     int error_code;
 
-    if (nl_header->nlmsg_len < NLMSG_LENGTH(sizeof(error_code))) {
+    if (nl_header->nlmsg_len == NLMSG_HDRLEN) {
         return 0;
+    }
+    if (nl_header->nlmsg_len < NLMSG_LENGTH(sizeof(error_code))) {
+        errno = EBADMSG;
+        return -1;
     }
 
     memcpy(&error_code, NLMSG_DATA(nl_header), sizeof(error_code));
@@ -181,31 +257,15 @@ int nl_check_done_helper(const struct nlmsghdr *nl_header)
         return 0;
     }
 
-    errno = -error_code;
+    errno = (error_code < 0 && error_code != INT_MIN) ? -error_code : EBADMSG;
     return -1;
-}
-
-int nl_init_seq_helper(void)
-{
-    int error_code = pthread_mutex_init(&gs_seq_counter_lock, NULL);
-    if (error_code != 0) {
-        errno = error_code;
-        return -1;
-    }
-    return 0;
-}
-
-void nl_destroy_seq_helper(void)
-{
-    pthread_mutex_destroy(&gs_seq_counter_lock);
 }
 
 unsigned int nl_get_next_seq_helper(void)
 {
-    pthread_mutex_lock(&gs_seq_counter_lock);
-    ++gs_seq_counter;
-    unsigned int seq = gs_seq_counter;
-    pthread_mutex_unlock(&gs_seq_counter_lock);
-
+    unsigned int seq;
+    do {
+        seq = atomic_fetch_add_explicit(&gs_seq_counter, 1, memory_order_relaxed) + 1;
+    } while (seq == 0);
     return seq;
 }

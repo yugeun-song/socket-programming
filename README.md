@@ -123,12 +123,13 @@ indexes, run `make -C linux compdb` followed by `python3 scripts/tools.py index`
 ### Linux signal and concurrency discipline
 
 - Atomic close-on-exec descriptors (`SOCK_CLOEXEC`, `O_CLOEXEC`, `pipe2`, `accept4`).
-- `sigaction` handlers only write a `volatile sig_atomic_t`; shutdown signals unblock atomically inside `ppoll` (`wait_ready_or_shutdown_helper`) so no signal is lost.
+- The shutdown handler stores the signal number in a lock-free atomic. Shutdown signals unblock inside `ppoll`, and waiters check for shutdown at least every 100 ms while idle.
 - `SIGPIPE` is ignored (`SIG_IGN`) and `send` uses `MSG_NOSIGNAL`, turning resets into `EPIPE`.
 - All `AF_INET` sockets use `SOCK_NONBLOCK` and `splice` uses `SPLICE_F_NONBLOCK`; all waiting goes through `ppoll`.
 - `pthread_sigmask` return values are copied into `errno` before returning `-1`.
-- Thread-safe calls only (`strerror_r`, `inet_ntop`, `if_indextoname`); `common/log.c` formats a full line locally before one `fprintf` (`LOG_RESULT_HELPER` flushes stdout; stderr is unbuffered).
-- `nl_get_next_seq_helper` guards netlink sequence numbers with a `pthread_mutex_t`.
+- Linux programs use the `PRINT_*` API from `common/log.h`. Logs go to stderr and `PRINT_RESULT()` writes to stdout with the same timestamp, level, PID/TID, and source location.
+- Pipe and socket logs use nonblocking writes and may lose output under backpressure. Blocking pipes require access to `/proc/self/fd` for the separate nonblocking descriptor.
+- `nl_get_next_seq_helper` allocates nonzero netlink sequence numbers using a lock-free atomic.
 - `linux/.clangd` disables `UnusedIncludes` because clangd attributes `sigset_t` to internal glibc headers.
 
 ### Linux zero-copy (`linux/zerocopy/`)
