@@ -19,7 +19,7 @@ Native socket programming examples for Linux (`linux/`) and Windows (`Winsock/`)
 | `Winsock/Common/NetUtils/` | Winsock helper static library (`NetUtils.c`, `NetUtils.h`) |
 | `Winsock/Tcp/` | `TcpEchoServer/`, `TcpEchoClient/` |
 | `Winsock/Winsock.slnx` | Visual Studio solution (`Directory.Build.props`, `Directory.Build.targets`) |
-| `scripts/` | `audit-binaries.py`, `check-column-limit.py`, `shell-completion.sh` |
+| `scripts/` | `audit-binaries.py`, `check-column-limit.py`, `runtime.py`, `shell-completion.sh`, `tests.json`, `tools.py` |
 
 Linux binaries go to `linux/bin/<arch>-linux-<cc>/<mode>/<topic>/<name>` and intermediates to `linux/build/<target>/`.
 
