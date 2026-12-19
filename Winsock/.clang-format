@@ -8,10 +8,7 @@ InsertBraces: true
 AllowShortBlocksOnASingleLine: false
 AllowShortIfStatementsOnASingleLine: false
 AllowShortLoopsOnASingleLine: false
-AllowShortFunctionsOnASingleLine:
-    Empty: false
-    Inline: false
-    Other: false
+AllowShortFunctionsOnASingleLine: None
 PointerAlignment: Left
 ColumnLimit: 120
 PenaltyBreakAssignment: 100
